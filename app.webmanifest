@@ -1,6 +1,6 @@
 {
-  "name": "لعبة المحل — لعبة صوتية",
-  "short_name": "لعبة المحل",
+  "name": "سوبر ماركت بالصوت — لعبة صوتية",
+  "short_name": "سوبر ماركت بالصوت",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
