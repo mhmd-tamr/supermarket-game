@@ -1,0 +1,12 @@
+{
+  "name": "محل محمد — لعبة صوتية",
+  "short_name": "محل محمد",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f1216",
+  "theme_color": "#0f1216",
+  "lang": "ar",
+  "dir": "rtl"
+}

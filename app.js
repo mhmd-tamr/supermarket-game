@@ -1,0 +1,1710 @@
+/* محل محمد — محرك اللعبة الصوتية. كله أوفلاين. */
+(function () {
+"use strict";
+var MAN = window.MANIFEST || { lines: {}, voices: {} };
+var LINES = MAN.lines || {};
+var AUDIO_EXT = [".mp3", ".wav", ".ogg", ".m4a"];
+var audioCache = {};
+function srcFor(id, i) { return "audio/" + id + AUDIO_EXT[i]; }
+function getAudio(id) {
+  if (audioCache[id]) return audioCache[id];
+  var el = new Audio();
+  el.preload = "auto"; el.src = srcFor(id, 0);
+  audioCache[id] = { ok: true, el: el, idx: 0 };
+  el.addEventListener("error", function () {
+    var c = audioCache[id]; if (!c) return;
+    c.idx++;
+    if (c.idx < AUDIO_EXT.length) { el.src = srcFor(id, c.idx); return; }
+    c.ok = false;
+  });
+  return audioCache[id];
+}
+var S = null;
+function newState() {
+  return { country:"eg", name:"", nameSlug:"", gender:"m", temper:"hadi", age:25,
+    birth:{m:0,d:0}, cal:{y:2026,m:9,d:1}, day:1,
+    money:200, rep:50, fam:55, priceMemory:{}, flags:{},
+    chargedOver:false, confronted:"", invest:0, log:[], dayLog:[] };
+}
+var rate = 1.0, lastSound = null, curQueue = [], stopFlag = false;
+var TEST = /[?&]test=1/.test(location.search);
+var REAL = /[?&]real=1/.test(location.search);
+var TCODE = { hadi: "ha", had: "hd", wadud: "wd" };
+
+/* ============ بنك الأصوات: تحميل مسبق، صفر انتظار ============ */
+var BANK = {};
+var PRELOAD_Q = [];
+var PRELOAD_ACTIVE = 0;
+var PRELOAD_MAX = 6;
+
+var INTRO_IDS = ["i_01","i_02","i_03","i_04","i_05","nt_age","nt_risk","i_06",
+ "w_01","w_02","w_06","w_07","w_08","w_09","n_01","n_03","g_01","g_m","g_f",
+ "t_01","t_hadi","t_had","t_wadud","a_01","a_20","a_25","a_35","a_40","a_50","a_60",
+ "c_ready","cal_01","cal_02","cal_03","d1_01","d1_02","d1_03","d1_04","d1_05"];
+
+function makeSlot(id) {
+  var el = new Audio();
+  el.preload = "auto";
+  var slot = { el: el, ready: false, failed: false, idx: 0, srcSet: false };
+  el.addEventListener("canplaythrough", function () { slot.ready = true; pump(); });
+  el.addEventListener("loadeddata", function () { slot.ready = true; pump(); });
+  el.addEventListener("error", function () {
+    slot.idx++;
+    if (slot.idx < AUDIO_EXT.length) { el.src = "audio/" + id + AUDIO_EXT[slot.idx]; return; }
+    slot.failed = true; slot.ready = true; pump();
+  });
+  BANK[id] = slot;
+  return slot;
+}
+
+function pump() {
+  while (PRELOAD_ACTIVE < PRELOAD_MAX && PRELOAD_Q.length) {
+    var id = PRELOAD_Q.shift();
+    var s = BANK[id];
+    if (!s || s.failed) continue;
+    PRELOAD_ACTIVE++;
+    (function (slot) {
+      var called = false;
+      function done() {
+        if (called) return; called = true;
+        PRELOAD_ACTIVE--; pump();
+      }
+      slot.el.addEventListener("canplaythrough", done, { once: true });
+      slot.el.addEventListener("loadeddata", done, { once: true });
+      slot.el.addEventListener("error", done, { once: true });
+      setTimeout(done, 5000);
+      if (!slot.srcSet) { slot.el.src = "audio/" + id + AUDIO_EXT[0]; slot.srcSet = true; }
+      slot.el.load();
+    })(s);
+  }
+}
+
+function preload(ids, urgent) {
+  var list = [].concat(ids);
+  for (var i = list.length - 1; i >= 0; i--) {
+    var id = list[i];
+    if (!id || BANK[id]) continue;
+    makeSlot(id);
+    if (urgent) PRELOAD_Q.unshift(id); else PRELOAD_Q.push(id);
+  }
+  pump();
+}
+
+function preloadAll() {
+  var ids = Object.keys(LINES);
+  preload(INTRO_IDS, true);
+  preload(ids.filter(function (i) { return INTRO_IDS.indexOf(i) < 0; }), false);
+  ["bell","bag","drawer","shutter","coin","key","steps","intuition","tension",
+   "chime_good","chime_bad","amb_shop","amb_street","home_warm","home_cold"].forEach(function (n) {
+    var el = new Audio("sfx/" + n + ".mp3");
+    el.preload = "auto";
+    BANK[n] = { el: el, ready: false, failed: false, idx: 0 };
+    el.load();
+  });
+}
+
+function playSlot(id, isSfx) {
+  return new Promise(function (res) {
+    if (TEST && !REAL) return res(false);
+    var slot = BANK[id];
+    if (!slot || slot.failed) return res(false);
+    var el = slot.el;
+    if (!slot.srcSet) { el.src = "audio/" + id + AUDIO_EXT[0]; slot.srcSet = true; }
+    var done = false;
+    var guard;
+    function fin(ok) {
+      if (done) return; done = true;
+      el.removeEventListener("ended", onEnd);
+      el.removeEventListener("error", onErr);
+      clearTimeout(guard);
+      res(!!ok);
+    }
+    function onEnd() { fin(true); }
+    function onErr() { fin(false); }
+    el.addEventListener("ended", onEnd);
+    el.addEventListener("error", onErr);
+    el.playbackRate = rate;
+    el.volume = isSfx ? SET.sfx : SET.voice;
+    try { el.currentTime = 0; } catch (e) {}
+    guard = setTimeout(function () { fin(true); }, 45000);
+    var p;
+    try { p = el.play(); } catch (e) { fin(false); return; }
+    if (p && p.catch) p.catch(function () { fin(false); });
+  });
+}
+
+/* ============ الموسيقى: بتقول الحالة، مش بتشرحها ============ */
+var MUSIC = { el: null, cur: null, get vol(){ return SET.music; } };
+function musicInit() {
+  MUSIC.el = new Audio();
+  MUSIC.el.loop = true;
+  MUSIC.el.preload = "auto";
+  MUSIC.el.volume = MUSIC.vol;
+}
+function music(state) {
+  if (TEST) return;
+  if (!MUSIC.el) musicInit();
+  if (MUSIC.cur === state) return;
+  MUSIC.cur = state;
+  var src = "music/" + state + ".mp3";
+  var el = MUSIC.el;
+  try { el.pause(); } catch (e) {}
+  el.src = src;
+  el.volume = MUSIC.vol;
+  var pr = el.play();
+  if (pr && pr.catch) pr.catch(function () {});
+}
+/* يوطّي الموسيقى تحت الكلام، ويرجّعها بعده */
+function duck(on) {
+  if (!MUSIC.el) return;
+  MUSIC.el.volume = on ? SET.music * 0.42 : SET.music;
+}
+var duckTimer = null;
+function duckWhile(p) {
+  if (!MUSIC.el) return p;
+  duck(true);
+  clearTimeout(duckTimer);
+  return p.then(function () {
+    clearTimeout(duckTimer);
+    duckTimer = setTimeout(function () { duck(false); }, 260);
+  });
+}
+
+
+/* ============ التحديث من غير إعادة تنزيل ============ */
+var UPD = { state: "idle", latest: null, reg: null };
+
+function verNum(v) {
+  return String(v || "0").split(".").map(function (n) { return parseInt(n, 10) || 0; });
+}
+function newer(a, b) {
+  var A = verNum(a), B = verNum(b);
+  for (var i = 0; i < Math.max(A.length, B.length); i++) {
+    var x = A[i] || 0, y = B[i] || 0;
+    if (x > y) return true;
+    if (x < y) return false;
+  }
+  return false;
+}
+
+function swRegister() {
+  if (TEST) return;
+  if (!("serviceWorker" in navigator)) return;
+  if (location.protocol === "file:") return;
+  navigator.serviceWorker.register("sw.js").then(function (reg) {
+    UPD.reg = reg;
+  }).catch(function () {});
+}
+
+function checkUpdate() {
+  if (TEST) return Promise.resolve(null);
+  if (!navigator.onLine) { UPD.state = "offline"; return Promise.resolve(null); }
+  return new Promise(function (resolve) {
+    var done = false;
+    function fin(v) { if (done) return; done = true; resolve(v); }
+    var ctrl = ("AbortController" in window) ? new AbortController() : null;
+    var timer = setTimeout(function () {
+      if (ctrl) try { ctrl.abort(); } catch (e) {}
+      fin(null);
+    }, 2500);
+    fetch("version.json?t=" + Date.now(), ctrl ? { signal: ctrl.signal, cache: "no-store" } : { cache: "no-store" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        clearTimeout(timer);
+        if (!j || !j.version) return fin(null);
+        UPD.latest = j.version;
+        if (newer(j.version, window.APP_VERSION)) UPD.state = "available";
+        fin(j);
+      })
+      .catch(function () { clearTimeout(timer); fin(null); });
+  });
+}
+
+function applyUpdate() {
+  announce("بحدّث");
+  say(["upd_doing"]).then(function () {
+    function reload() { location.reload(); }
+    if (UPD.reg && UPD.reg.waiting) {
+      UPD.reg.waiting.postMessage("skipWaiting");
+      navigator.serviceWorker.addEventListener("controllerchange", function () { reload(); });
+      setTimeout(reload, 2500);
+      return;
+    }
+    if (UPD.reg && UPD.reg.update) {
+      UPD.reg.update().then(function () { setTimeout(reload, 600); }).catch(reload);
+      return;
+    }
+    caches.keys().then(function (keys) {
+      return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+    }).then(reload).catch(reload);
+  });
+}
+
+function offerUpdate() {
+  return say(["upd_found"]).then(function () {
+    return new Promise(function (resolve) {
+      $choices.innerHTML = "";
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = "حدّث اللعبة";
+      b.setAttribute("aria-label", "تحديث اللعبة الآن");
+      b.addEventListener("click", function () { resolve(applyUpdate()); });
+      $choices.appendChild(b);
+      var skip = document.createElement("button");
+      skip.type = "button";
+      skip.textContent = "كمّل بالنسخة الحالية";
+      skip.setAttribute("aria-label", "متابعة اللعب من غير تحديث");
+      skip.addEventListener("click", function () { resolve(); });
+      $choices.appendChild(skip);
+      b.focus();
+      announce("في تحديث متاح. زرار تحديث، وزرار متابعة.");
+    });
+  });
+}
+
+window.addEventListener("online", function () {
+  if (UPD.state === "offline") {
+    checkUpdate().then(function () {
+      if (UPD.state === "available") announce("في تحديث جديد، هيظهر في أول اللعبة الجاية.");
+    });
+  }
+});
+
+
+/* ============ دفتر المحل ============ */
+function moneyWords(v) {
+  v = Math.max(0, Math.round(v / 10) * 10);
+  if (v < 10) return ["num_0"];
+  if (v < 100) {
+    var tens = Math.floor(v / 10) * 10;
+    return ["num_" + (v % 10 === 0 ? v : tens)];
+  }
+  var h = Math.floor(v / 100);
+  var rest = v - h * 100;
+  var out = ["num_h" + Math.min(h, 10)];
+  if (rest >= 10) {
+    var t = Math.floor(rest / 10) * 10;
+    out.push("num_w" + Math.min(t, 90));
+  }
+  return out;
+}
+
+function notebookAnswer(which) {
+  if (which === "yesterday") {
+    var logs = S.dayLog || [];
+    if (!logs.length) return say(["nb_empty"]);
+    var last = logs[logs.length - 1];
+    var p = say(["nb_a_yesterday"]);
+    if (last.rain) p = p.then(function(){ return say(["wx_rain"]); });
+    if (last.over) p = p.then(function(){ return say(["c2_over_02"]); });
+    else p = p.then(function(){ return say(["c2_fair_02"]); });
+    p = p.then(function(){ return say(["e1_06"]); });
+    if (last.rep >= 60) p = p.then(function(){ return say(["e1_rep_up"]); });
+    else if (last.rep >= 40) p = p.then(function(){ return say(["e1_rep_same"]); });
+    else p = p.then(function(){ return say(["e1_rep_down"]); });
+    return p;
+  }
+  if (which === "upset") {
+    var bad = (S.rep < 45) || S.flags.reprimand || S.flags.cheatCaught;
+    return say([bad ? "nb_a_upset_some" : "nb_a_upset_none"]);
+  }
+  if (which === "money") {
+    return say(moneyWords(S.money).concat(["egp"]));
+  }
+  if (which === "stock") {
+    var short = S.flags.stockShort || 0;
+    return say([short ? "nb_a_stock_some" : "nb_a_stock_none"]);
+  }
+  return Promise.resolve();
+}
+
+function openNotebook() {
+  setScene("دفتر المحل");
+  return say(["nb_open"]).then(function () {
+    return new Promise(function (resolve) {
+      function draw() {
+        $choices.innerHTML = "";
+        var qs = [
+          { l: "إيه اللي حصل امبارح؟", v: "yesterday", id: "nb_q_yesterday" },
+          { l: "مين زعلان مني؟", v: "upset", id: "nb_q_upset" },
+          { l: "معايا كام؟", v: "money", id: "nb_q_money" }
+        ];
+        var qs2 = [
+          { l: "إيه الناقص في المخزن؟", v: "stock", id: "nb_q_stock" },
+          { l: "اقفل الدفتر", v: "close", id: "nb_close" }
+        ];
+        function paint(list, backTo) {
+          $choices.innerHTML = "";
+          list.forEach(function (q, i) {
+            var b = document.createElement("button");
+            b.type = "button";
+            b.textContent = (i + 1) + ". " + q.l;
+            b.setAttribute("aria-label", "اختيار " + (i + 1) + ": " + q.l);
+            b.addEventListener("click", function () {
+              $choices.innerHTML = "";
+              if (q.v === "close") { resolve(say(["nb_close"])); return; }
+              say([q.id]).then(function () { return notebookAnswer(q.v); })
+                .then(function () { paint(list); });
+            });
+            $choices.appendChild(b);
+          });
+          if (backTo) {
+            var bk = document.createElement("button");
+            bk.type = "button"; bk.textContent = "رجوع";
+            bk.setAttribute("aria-label", "رجوع");
+            bk.addEventListener("click", function () { $choices.innerHTML = ""; paint(qs); });
+            $choices.appendChild(bk);
+          }
+          var more = document.createElement("button");
+          more.type = "button"; more.textContent = backTo ? "" : "المزيد";
+          if (!backTo) {
+            more.setAttribute("aria-label", "المزيد من الأسئلة");
+            more.addEventListener("click", function () { $choices.innerHTML = ""; paint(qs2, true); });
+            $choices.appendChild(more);
+          }
+          var first = $choices.querySelector("button");
+          if (first) first.focus();
+        }
+        paint(qs);
+      }
+      draw();
+      announce("دفتر المحل. خمسة اختيارات.");
+    });
+  });
+}
+
+/* ============ الجو ============ */
+function weatherOf(day) {
+  var seed = (day * 7919 + S.age * 13) % 100;
+  if (seed < 22) return "rain";
+  if (seed > 78) return "heat";
+  return "clear";
+}
+function weatherScene() {
+  var w = weatherOf(S.day);
+  S.flags.weather = w;
+  if (w === "rain") {
+    return sfx("rain").then(function () { return say(["wx_rain"]); });
+  }
+  if (w === "heat") {
+    return say(["wx_heat"]);
+  }
+  return say(["wx_clear"]);
+}
+function weatherRep() { return 1; }
+
+/* ============ الغياب ============ */
+function notifyGone() {
+  if (typeof Notification === "undefined") return;
+  if (Notification.permission === "granted") {
+    try { new Notification("رحت فين؟", { body: "المحل مستنيك." }); } catch (e) {}
+  }
+}
+
+function absenceCheck() {
+  var last = 0;
+  try { last = parseInt(localStorage.getItem("mahal_last_day") || "0", 10) || 0; } catch (e) {}
+  var gap = 0;
+  if (last > 0 && S.day > last + 1) gap = S.day - last - 1;
+  try { localStorage.setItem("mahal_last_day", String(S.day)); } catch (e) {}
+  if (gap >= 4) return say(["ab_long", "ab_back", "notify_goal"]);
+  if (gap >= 1) return say(["ab_short", "ab_back", "notify_gone"]);
+  return Promise.resolve();
+}
+
+/* ============ الموظفين: توظيف بتفاوض ============ */
+function hiringScene() {
+  setScene("موظف");
+  S.flags.emp = 0;
+  return say(["emp_open"]).then(function () {
+    return choose([
+      { label: "واحد عايز شغل — اتكلم معاه", value: "cand" },
+      { label: "أدوّر بنفسي", value: "look" },
+      { label: "أكمّل لوحدي النهاردة", value: "solo" }
+    ]);
+  }).then(function (v) {
+    if (v === "cand") return candidateScene();
+    if (v === "look") return lookScene();
+    return say(["emp_hire_no"]);
+  });
+}
+
+function candidateScene() {
+  var ask = S.money >= 150 ? "emp_ask_high" : "emp_ask_mid";
+  var want = S.money >= 150 ? 150 : 100;
+  return say([ask]).then(function () { return say(["emp_inner"]); })
+    .then(function () {
+      return choose([
+        { label: "أفاصل معاه", value: "nego" },
+        { label: "أوافق على طول", value: "ok" },
+        { label: "أرفض", value: "no" }
+      ]);
+    }).then(function (v) {
+      if (v === "no") return say(["emp_hire_no"]);
+      if (v === "ok") {
+        if (S.money < want) return say(["emp_cant_afford", "emp_hire_no"]);
+        S.money -= want; S.flags.emp = 1; updMeters();
+        return say(["emp_accept", "emp_hire_ok"]);
+      }
+      var off = Math.round(want * 0.8 / 10) * 10;
+      if (S.money < off) return say(["emp_cant_afford", "emp_hire_no"]);
+      return say(["emp_negotiate"]).then(function () {
+        if (Math.random() < 0.55) {
+          S.money -= off; S.flags.emp = 1; updMeters();
+          return say(["emp_accept", "emp_hire_ok"]);
+        }
+        return say(["emp_refuse", "emp_hire_no"]);
+      });
+    });
+}
+
+function lookScene() {
+  return choose([
+    { label: "أكلّم قريبي", value: "rel" },
+    { label: "أسأل زبون", value: "cust" },
+    { label: "أند على حد في الشارع", value: "street" }
+  ]).then(function (v) {
+    if (v === "rel") { S.flags.emp = 1; return say(["emp_look_relative", "emp_hire_ok"]); }
+    if (v === "cust") { S.flags.emp = 1; return say(["emp_look_customer", "emp_hire_ok"]); }
+    return say(["emp_look_street", "emp_hire_no"]);
+  });
+}
+
+/* ============ عن اللعبة ============ */
+var WA_USER = "mhmd.tamr.774770";
+
+function aboutScene() {
+  setScene("عن اللعبة");
+  return say(["about_open", "about_made"]).then(function () { return say(["contact_open","contact_wa","contact_wa_user","contact_wa_how"]); }).then(function () {
+    return new Promise(function (resolve) {
+      $choices.innerHTML = "";
+      var box = document.createElement("div");
+      box.className = "uname";
+      box.setAttribute("role", "group");
+      box.setAttribute("aria-label", "اسم المستخدم على واتساب: " + WA_USER.split("").join(" "));
+      var t1 = document.createElement("div"); t1.className = "uname-label"; t1.textContent = "واتساب:";
+      var t2 = document.createElement("div"); t2.className = "uname-val"; t2.textContent = WA_USER;
+      var t3 = document.createElement("div"); t3.className = "uname-hint"; t3.textContent = "ابحث عنه جوه الواتساب";
+      box.appendChild(t1); box.appendChild(t2); box.appendChild(t3);
+      $choices.appendChild(box);
+      var cp = document.createElement("button");
+      cp.type = "button";
+      cp.textContent = "انسخ اسم المستخدم";
+      cp.setAttribute("aria-label", "نسخ اسم المستخدم على واتساب");
+      cp.addEventListener("click", copyUser);
+      $choices.appendChild(cp);
+      var b = document.createElement("button");
+      b.type = "button"; b.textContent = "رجوع";
+      b.setAttribute("aria-label", "رجوع لشاشة البداية");
+      b.addEventListener("click", function () { resolve(say(["about_close"]).then(gate)); });
+      $choices.appendChild(b); b.focus();
+    });
+  });
+}
+
+
+/* ============ الإعدادات: بتتحفظ ============ */
+var SET_KEY = "mahal_settings_v1";
+var DEFAULTS = { voice: 1.0, sfx: 0.85, music: 0.16, amb: true, speed: 1.0 };
+
+var SET = (function () {
+  var s = { voice: 1.0, sfx: 0.85, music: 0.16, amb: true, speed: 1.0 };
+  try {
+    var raw = localStorage.getItem(SET_KEY);
+    if (raw) {
+      var j = JSON.parse(raw);
+      for (var k in s) if (j[k] !== undefined) s[k] = j[k];
+    }
+  } catch (e) {}
+  return s;
+})();
+
+function saveSettings() {
+  try { localStorage.setItem(SET_KEY, JSON.stringify(SET)); } catch (e) {}
+}
+
+/* يطبّق الإعدادات على التشغيل */
+function applySettings() {
+  rate = SET.speed;
+  if (MUSIC.el) MUSIC.el.volume = SET.amb === false ? SET.music : SET.music;
+  var r = document.getElementById("b-rate");
+  if (r) {
+    var names = { 1: "عادي", 0.85: "بطيء", 1.15: "سريع" };
+    r.textContent = "السرعة: " + (names[SET.speed] || "عادي");
+  }
+}
+
+var LBL = { 1: "عادي", 0.85: "بطيء", 1.15: "سريع" };
+function volName(v) {
+  if (v <= 0.01) return "set_off";
+  if (v >= 0.95) return "set_more";
+  if (v <= 0.4) return "set_less";
+  return "set_on";
+}
+
+function settingsScene() {
+  setScene("الإعدادات");
+  return say(["set_open"]).then(function () {
+    return new Promise(function (resolve) {
+      function paint() {
+        $choices.innerHTML = "";
+        var items = [
+          { l: "صوت الكلام: " + (SET.voice <= 0.01 ? "مقفول" : Math.round(SET.voice * 100) + "%"), a: "ضبط صوت الكلام", k: "voice" },
+          { l: "المؤثرات: " + (SET.sfx <= 0.01 ? "مقفول" : Math.round(SET.sfx * 100) + "%"), a: "ضبط صوت المؤثرات", k: "sfx" },
+          { l: "الموسيقى: " + (SET.music <= 0.01 ? "مقفول" : Math.round(SET.music * 100) + "%"), a: "ضبط الموسيقى", k: "music" }
+        ];
+        items.forEach(function (it, i) {
+          var b = document.createElement("button");
+          b.type = "button";
+          b.textContent = (i + 1) + ". " + it.l;
+          b.setAttribute("aria-label", "اختيار " + (i + 1) + ": " + it.a + ". القيمة الحالية " + it.l);
+          b.addEventListener("click", function () { adjust(it.k); paint(); });
+          $choices.appendChild(b);
+        });
+        var more = document.createElement("button");
+        more.type = "button"; more.textContent = "خيارات تانية";
+        more.setAttribute("aria-label", "خيارات إضافية: صوت المكان وسرعة الكلام");
+        more.addEventListener("click", function () { $choices.innerHTML = ""; paint2(); });
+        $choices.appendChild(more);
+        var back = document.createElement("button");
+        back.type = "button"; back.textContent = "رجوع";
+        back.setAttribute("aria-label", "رجوع");
+        back.addEventListener("click", function () { $choices.innerHTML = ""; resolve(say(["set_close"]).then(gate)); });
+        $choices.appendChild(back);
+        var f = $choices.querySelector("button"); if (f) f.focus();
+      }
+      function paint2() {
+        $choices.innerHTML = "";
+        var b1 = document.createElement("button");
+        b1.type = "button";
+        b1.textContent = "صوت المكان: " + (SET.amb ? "شغال" : "مقفول");
+        b1.setAttribute("aria-label", "صوت الشارع والمحل، دلوقتي " + (SET.amb ? "شغال" : "مقفول"));
+        b1.addEventListener("click", function () {
+          SET.amb = !SET.amb; saveSettings();
+          say([SET.amb ? "set_on" : "set_off", "set_saved"]);
+          $choices.innerHTML = ""; paint2();
+        });
+        $choices.appendChild(b1);
+        var b2 = document.createElement("button");
+        b2.type = "button";
+        b2.textContent = "سرعة الكلام: " + (LBL[SET.speed] || "عادي");
+        b2.setAttribute("aria-label", "سرعة الكلام، دلوقتي " + (LBL[SET.speed] || "عادي"));
+        b2.addEventListener("click", function () {
+          var opts = [1.0, 0.85, 1.15];
+          var i = opts.indexOf(SET.speed);
+          SET.speed = opts[(i + 1) % opts.length];
+          saveSettings(); applySettings();
+          say(["set_speed", SET.speed === 0.85 ? "set_slow" : (SET.speed === 1.15 ? "set_fast" : "set_normal"), "set_saved"]);
+          $choices.innerHTML = ""; paint2();
+        });
+        $choices.appendChild(b2);
+        var b3 = document.createElement("button");
+        b3.type = "button"; b3.textContent = "رجوع";
+        b3.setAttribute("aria-label", "رجوع");
+        b3.addEventListener("click", function () { $choices.innerHTML = ""; paint(); });
+        $choices.appendChild(b3);
+        var f = $choices.querySelector("button"); if (f) f.focus();
+      }
+      function adjust(k) {
+        var steps = [0, 0.25, 0.5, 0.85, 1.0];
+        var i = 0, best = 1e9;
+        steps.forEach(function (v, idx) { if (Math.abs(v - SET[k]) < best) { best = Math.abs(v - SET[k]); i = idx; } });
+        i = (i + 1) % steps.length;
+        SET[k] = steps[i];
+        saveSettings();
+        var label = k === "voice" ? "set_voice" : (k === "sfx" ? "set_sfx" : "set_music");
+        var val = SET[k] <= 0.01 ? "set_off" : (SET[k] >= 0.95 ? "set_more" : (SET[k] <= 0.4 ? "set_less" : "set_on"));
+        say([label, val]);
+      }
+      paint();
+    });
+  });
+}
+
+/* ============ نسخ اسم المستخدم ============ */
+function copyUser() {
+  var txt = WA_USER;
+  function ok() { say(["copy_ok"]); announce("اتنسخ"); }
+  function bad() { say(["copy_no"]); announce("مقدرتش أنسخ"); }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(ok).catch(function () { fallback(); });
+    return;
+  }
+  fallback();
+  function fallback() {
+    try {
+      var ta = document.createElement("textarea");
+      ta.value = txt;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      var done = document.execCommand("copy");
+      document.body.removeChild(ta);
+      if (done) ok(); else bad();
+    } catch (e) { bad(); }
+  }
+}
+
+
+/* ============ ميكانيكا الإحساس: مكاسب وهروب واقتراب ============ */
+var GOAL = 1200;          // هدف المحل الكبير
+
+/* مكسب صغير مش متوقع — بيحصل أحياناً، مش كل يوم */
+function smallWin() {
+  var r = Math.random();
+  if (r < 0.18) { S.money += 5;  updMeters(); return say(["rw_tip"]); }
+  if (r < 0.30) { S.money += 40; S.rep += 3; updMeters(); return say(["rw_rush"]); }
+  if (r < 0.42) { S.rep += 4; updMeters(); return say(["rw_gift"]); }
+  return say(["rw_quiet"]);
+}
+
+/* هروب من خسارة — بيظهر لما تكون سمعتك كويسة أو اتعلمت */
+function nearMiss() {
+  if (S.rep >= 55 && Math.random() < 0.5) {
+    return say(["nm_caught"]);
+  }
+  if (S.fam >= 50 && Math.random() < 0.4) {
+    S.rep += 2; updMeters();
+    return say(["nm_customer"]);
+  }
+  return Promise.resolve();
+}
+
+/* إحساس الاقتراب — بيتقاس بالفلوس والسمعة مع بعض */
+function approachLine() {
+  var p = Math.min(1, (S.money / GOAL) * 0.6 + (S.rep / 100) * 0.4);
+  if (p >= 0.7) return say(["ap_close"]);
+  if (p >= 0.35) return say(["ap_mid"]);
+  return say(["ap_far"]);
+}
+
+/* اختياراتك القديمة بترجع تبان */
+function callbackLine() {
+  if (S.flags.emp) return say(["cb_emp"]);
+  if (S.chargedOver) return say(["cb_price_over"]);
+  if (S.flags.familyHonest) return say(["cb_home"]);
+  if (S.priceMemory.huda === 10) return say(["cb_price_fair"]);
+  return Promise.resolve();
+}
+
+function wait(ms) { if (TEST) ms = 0; return new Promise(function (r) { setTimeout(r, ms); }); }
+function lineText(id) { var L = LINES[id]; return L ? L.t : ""; }
+
+function speak(id) {
+  var T0=Date.now();
+  if (window.__dbg) window.__dbg.push("speak:" + id);
+  if (stopFlag) return Promise.resolve();
+  var txt = lineText(id);
+  if (window.__ids) { window.__ids.push(id); if (window.__uniq) window.__uniq[id] = 1; }
+  if (!txt) { if (window.__missing) window.__missing.push(id); return Promise.resolve(); }
+  lastSound = { type: "line", id: id };
+  S.log.push(id); if (S.log.length > 12) S.log.shift();
+  return playSlot(id, false).then(function (ok) {
+    if (window.__lat) window.__lat.push([id, Date.now()-T0, ok?1:0]);
+    if (ok) return;
+    announce(txt);
+    return wait(Math.max(1000, txt.length * 70));
+  });
+}
+
+function sfx(name) {
+  if (stopFlag) return Promise.resolve();
+  if (!SET.amb && (name === "amb_shop" || name === "amb_street" || name === "rain")) return Promise.resolve();
+  lastSound = { type: "sfx", id: name };
+  if (!BANK[name]) {
+    var el = new Audio("sfx/" + name + ".mp3");
+    el.preload = "auto";
+    BANK[name] = { el: el, ready: false, failed: false, idx: 0 };
+  }
+  return playSlot(name, true).then(function () {});
+}
+
+function say(ids) {
+  var p = Promise.resolve();
+  [].concat(ids).forEach(function (id) { p = p.then(function () { return speak(id); }); });
+  return p;
+}
+
+var $hdr=document.getElementById("hdr"), $scene=document.getElementById("scene"),
+    $narr=document.getElementById("narration"), $choices=document.getElementById("choices"),
+    $status=document.getElementById("status");
+function setScene(t){ $scene.textContent=t; $hdr.textContent=t; document.title=t+" — محل محمد"; }
+function announce(m){ $status.textContent=""; setTimeout(function(){ $status.textContent=m; },30); }
+function repWord(v){ if(v>=75)return "عالية"; if(v>=55)return "كويسة"; if(v>=40)return "متوسطة"; if(v>=25)return "ضعيفة"; return "وحشة"; }
+var MONTHS=["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
+function dateStr(c){ return c.d+" "+MONTHS[c.m-1]+" "+c.y; }
+function updMeters(){
+  document.getElementById("m-money").textContent="فلوس: "+S.money+" جنيه";
+  document.getElementById("m-rep").textContent="سمعة: "+repWord(S.rep);
+  document.getElementById("m-fam").textContent="بيت: "+repWord(S.fam);
+  document.getElementById("m-date").textContent=dateStr(S.cal);
+}
+function choose(opts){
+  if(window.__dbg)window.__dbg.push("choose:"+opts.length+":"+$scene.textContent);
+  return new Promise(function(resolve){
+    $choices.innerHTML=""; $choices.setAttribute("aria-label","الاختيارات المتاحة");
+    opts.forEach(function(o,i){
+      var b=document.createElement("button");
+      b.type="button"; b.textContent=(i+1)+". "+o.label;
+      b.setAttribute("aria-label","اختيار "+(i+1)+": "+o.label);
+      b.addEventListener("click",function(){ if(window.__dbg)window.__dbg.push("click"+i); $choices.innerHTML=""; announce("اخترت: "+o.label); resolve(o.value); });
+      $choices.appendChild(b);
+    });
+    var f=$choices.querySelector("button"); if(f) f.focus();
+    announce(opts.length+" اختيارات متاحة.");
+  });
+}
+function nextBtn(label){
+  if(window.__dbg)window.__dbg.push("nextBtn:"+(label||""));
+  return new Promise(function(resolve){
+    $choices.innerHTML="";
+    var b=document.createElement("button");
+    b.type="button"; b.textContent=label||"كمّل";
+    b.setAttribute("aria-label",label||"كمّل للخطوة اللي بعدها");
+    b.addEventListener("click",function(){ $choices.innerHTML=""; resolve(true); });
+    $choices.appendChild(b); b.focus();
+  });
+}
+function askText(label, placeholder, suggestions) {
+  return new Promise(function (resolve) {
+    $choices.innerHTML = "";
+    var wrap = document.createElement("div");
+    var lab = document.createElement("label");
+    lab.textContent = label; lab.setAttribute("for", "inp");
+    var inp = document.createElement("input");
+    inp.type = "text"; inp.id = "inp"; inp.autocomplete = "off";
+    inp.setAttribute("aria-label", label);
+    inp.placeholder = placeholder || "";
+    wrap.appendChild(lab); wrap.appendChild(inp);
+    $choices.appendChild(wrap);
+    var sug = document.createElement("div");
+    sug.setAttribute("role", "group");
+    sug.setAttribute("aria-label", "أسماء مقترحة");
+    (suggestions || []).forEach(function (x) {
+      var b = document.createElement("button");
+      b.type = "button"; b.textContent = x.text;
+      b.setAttribute("aria-label", "اقتراح اسم: " + x.text);
+      b.addEventListener("click", function () { inp.value = x.text; });
+      sug.appendChild(b);
+    });
+    $choices.appendChild(sug);
+    var ok = document.createElement("button");
+    ok.type = "button"; ok.textContent = "تمام، ده اسمي";
+    ok.setAttribute("aria-label", "تأكيد الاسم والمتابعة");
+    ok.addEventListener("click", function () {
+      var v = (inp.value || "").trim();
+      if (!v) { announce("اكتب اسمك الأول."); inp.focus(); return; }
+      $choices.innerHTML = ""; resolve(v);
+    });
+    $choices.appendChild(ok);
+    inp.focus();
+  });
+}
+
+function addDays(c,n){ var d=new Date(Date.UTC(c.y,c.m-1,c.d)); d.setUTCDate(d.getUTCDate()+n);
+  return {y:d.getUTCFullYear(),m:d.getUTCMonth()+1,d:d.getUTCDate()}; }
+function isBirthday(c,b){ return b.m && c.m===b.m && c.d===b.d; }
+function ageBand(a){ if(a<=25)return "y"; if(a<=40)return "m"; return "o"; }
+function addrKey(who){ return "ad_"+who+"_"+ageBand(S.age)+(S.gender==="m"?"m":"f"); }
+function ageCat(){ if(S.age<=25)return "young"; if(S.age<=40)return "mid"; return "old"; }
+var logOpen=false;
+function toggleLog(){
+  logOpen=!logOpen;
+  if(!logOpen){ $choices.innerHTML=""; return; }
+  $choices.innerHTML="";
+  var h=document.createElement("h3"); h.textContent="آخر الأصوات"; $choices.appendChild(h);
+  var ul=document.createElement("ul"); ul.id="log";
+  (S.log||[]).slice().reverse().forEach(function(id){
+    var li=document.createElement("li"); li.textContent=lineText(id)||id; ul.appendChild(li);
+  });
+  $choices.appendChild(ul);
+  var b=document.createElement("button"); b.type="button"; b.textContent="اقفل السجل";
+  b.setAttribute("aria-label","إغلاق سجل الأصوات");
+  b.addEventListener("click",function(){ logOpen=false; $choices.innerHTML=""; });
+  $choices.appendChild(b); b.focus();
+}
+document.getElementById("b-repeat").addEventListener("click",function(){
+  if(!lastSound){ announce("مفيش صوت اتقال لسه."); return; }
+  if(lastSound.type==="sfx") sfx(lastSound.id); else speak(lastSound.id);
+});
+document.getElementById("b-step").addEventListener("click",function(){
+  if(!curQueue.length){ announce("مفيش خطوة تتكرر."); return; }
+  stopFlag=true; setTimeout(function(){ stopFlag=false; say(curQueue); },60);
+});
+document.getElementById("b-settings").addEventListener("click",function(){
+  if(!S) return;
+  settingsScene();
+});
+document.getElementById("b-log").addEventListener("click",toggleLog);
+document.getElementById("b-notebook").addEventListener("click",function(){
+  if(!S) return;
+  openNotebook();
+});
+document.getElementById("b-rate").addEventListener("click",function(){
+  var opts=[1.0,0.85,1.15], i=opts.indexOf(rate), names={1:"عادي",0.85:"بطيء",1.15:"سريع"};
+  rate=opts[(i+1)%opts.length];
+  this.textContent="السرعة: "+names[rate];
+  this.setAttribute("aria-label","سرعة الكلام دلوقتي "+names[rate]);
+});
+document.addEventListener("keydown",function(e){
+  var k=e.key;
+  if(k==="r"||k==="R"||k==="ر"){ e.preventDefault(); document.getElementById("b-repeat").click(); return; }
+  if(/^[1-9]$/.test(k)){
+    var btns=$choices.querySelectorAll("button"), idx=parseInt(k,10)-1;
+    if(btns[idx]){ e.preventDefault(); btns[idx].click(); }
+  }
+});
+window.__S = function(){ return S; };
+window.__boot = boot;
+function boot(){ S=newState(); updMeters(); applySettings(); runIntro(); }
+
+/* ===================== ١. المقدمة ===================== */
+function runIntro(){
+  setScene("البداية");
+  curQueue=["i_01","i_02","i_03","i_04","i_05","nt_age","nt_risk","i_06"];
+  say(curQueue).then(function(){ return nextBtn("يلا نبدأ"); }).then(worldMap);
+}
+function worldMap(){
+  setScene("خريطة العالم");
+  curQueue=["w_01"];
+  say(curQueue).then(function(){
+    return choose([
+      {label:"مصر — مفتوحة",value:"eg"},
+      {label:"أمريكا — مقفولة",value:"us"},
+      {label:"بلاد تانية",value:"more"}
+    ]);
+  }).then(function(v){
+    if(v==="eg") return pickEgypt();
+    if(v==="more"){
+      return choose([
+        {label:"كندا — مقفولة",value:"ca"},
+        {label:"ألمانيا — مقفولة",value:"de"},
+        {label:"رجوع",value:"back"}
+      ]).then(function(v2){
+        if(v2==="back") return worldMap();
+        curQueue=[{ca:"w_04",de:"w_05"}[v2],"w_06"];
+        return say(curQueue).then(worldMap);
+      });
+    }
+    curQueue=["w_03","w_06"];
+    return say(curQueue).then(worldMap);
+  });
+}
+function pickEgypt(){
+  if(window.__dbg)window.__dbg.push("pickEgypt");
+  curQueue=["w_02","w_06","w_07"];
+  say(curQueue).then(function(){
+    return choose([{label:"أيوه، مصر",value:1},{label:"لأ، رجعني للخريطة",value:0}]);
+  }).then(function(v){
+    if(window.__dbg)window.__dbg.push("thenV="+v);
+    if(!v) return worldMap();
+    if (window.__dbg) window.__dbg.push("pickedEG");
+    S.country="eg";
+    curQueue=["w_08","w_09"];
+    return say(curQueue).then(function(){ return sfx("amb_street"); }).then(createName);
+  });
+}
+
+/* ===================== ٢. إنشاء الشخصية ===================== */
+var NAMES=[["محمد","mohamed","m"],["أحمد","ahmed","m"],["مصطفى","mostafa","m"],["محمود","mahmoud","m"],
+ ["يوسف","yousef","m"],["عمر","omar","m"],["علي","ali","m"],["حسن","hassan","m"],
+ ["سارة","sara","f"],["مريم","maryam","f"],["نور","nour","f"],["سلمى","salma","f"],
+ ["فاطمة","fatma","f"],["ياسمين","yasmin","f"],["منى","mona","f"],["رحمة","rahma","f"]];
+var ALLNAMES=[["محمد","mohamed","m"],["أحمد","ahmed","m"],["مصطفى","mostafa","m"],["محمود","mahmoud","m"],
+ ["يوسف","yousef","m"],["عمر","omar","m"],["كريم","karim_p","m"],["علي","ali","m"],["حسن","hassan","m"],
+ ["إبراهيم","ibrahim","m"],["طارق","tarek","m"],["خالد","khaled","m"],["عمرو","amr","m"],["سامر","samer","m"],
+ ["عادل","adel","m"],["سارة","sara","f"],["مريم","maryam","f"],["نور","nour","f"],["سلمى","salma","f"],
+ ["فاطمة","fatma","f"],["ياسمين","yasmin","f"],["هدى","huda_p","f"],["منى","mona","f"],["رنا","rana","f"],
+ ["دينا","dina","f"],["شيماء","shaimaa","f"],["آية","aya","f"],["هبة","heba","f"],["إسراء","esraa","f"],
+ ["رحمة","rahma","f"]];
+function createName(){
+  if (window.__dbg) window.__dbg.push("createName");
+  setScene("اسمك");
+  curQueue=["n_01"];
+  say(curQueue).then(function(){
+    return askText("اسمك إيه؟", "اكتب اسمك هنا",
+      NAMES.map(function(n){ return {text:n[0]}; }));
+  }).then(function(v){
+    S.name=v;
+    var hit=null;
+    for(var i=0;i<ALLNAMES.length;i++){ if(ALLNAMES[i][0]===v){ hit=ALLNAMES[i]; break; } }
+    S.nameSlug = hit ? hit[1] : (S.gender==="m"?"gen_m":"gen_f");
+    var vocab = hit ? ("voc_"+hit[1]) : "voc_gen_m";
+    curQueue=[vocab,"n_03"];
+    return say(curQueue);
+  }).then(createGender);
+}
+function createGender(){
+  setScene("ذكر ولا أنثى");
+  curQueue=["g_01"];
+  say(curQueue).then(function(){
+    return choose([{label:"ذكر",value:"m"},{label:"أنثى",value:"f"}]);
+  }).then(function(v){
+    S.gender=v;
+    curQueue=[v==="m"?"g_m":"g_f"];
+    return say(curQueue);
+  }).then(createTemper);
+}
+function createTemper(){
+  setScene("طبعك");
+  curQueue=["t_01"];
+  say(curQueue).then(function(){
+    return choose([
+      {label:"هادي",value:"hadi"},{label:"حاد",value:"had"},{label:"ودود",value:"wadud"}
+    ]);
+  }).then(function(v){
+    S.temper=v;
+    curQueue=["t_"+v];
+    return say(curQueue);
+  }).then(createAge);
+}
+function createAge(){
+  setScene("عندك كام سنة");
+  curQueue=["a_01"];
+  say(curQueue).then(function(){
+    return choose([
+      {label:"عشرين سنة",value:20},
+      {label:"خمسة وعشرين",value:25},
+      {label:"أكبر",value:"more"}
+    ]).then(function(v){
+      if(v!=="more") return v;
+      return choose([
+        {label:"خمسة وتلاتين",value:35},
+        {label:"أربعين",value:40},
+        {label:"خمسين",value:50}
+      ]).then(function(v2){
+        if(v2!==50) return v2;
+        return choose([
+          {label:"خمسين",value:50},
+          {label:"ستين",value:60},
+          {label:"رجوع",value:"back"}
+        ]).then(function(v3){ return v3==="back" ? 50 : v3; });
+      });
+    });
+  }).then(function(v){
+    S.age=v;
+    // تاريخ الميلاد: يبدأ اللاعب في تاريخ محسوب من عمره
+    var now=new Date();
+    S.birth={m:now.getUTCMonth()+1, d:now.getUTCDate()};
+    S.cal={y:2026, m:9, d:1};
+    curQueue=["a_"+v,"c_ready","cal_01","cal_02","cal_03"];
+    updMeters();
+    return say(curQueue);
+  }).then(dayOne);
+}
+
+/* ===================== ٤. اليوم الأول ===================== */
+function dayCounter(n){
+  if (n <= 10) return "day_" + (n < 10 ? "0" + n : n);
+  return "day_more";
+}
+
+/* طبقة الصبح: كاملة بالصوت */
+function morningScene(){
+  setScene("الصبح");
+  curQueue=["alarm"];
+  return sfx("alarm")
+    .then(function(){ return say(["mn_01","mn_02"]); })
+    .then(function(){ return sfx("water"); })
+    .then(function(){ return say(["mn_03"]); })
+    .then(function(){ return sfx("wardrobe"); })
+    .then(function(){ return say(["mn_04"]); })
+    .then(function(){ return sfx("fragrance"); })
+    .then(function(){ return say(["mn_05"]); })
+    .then(function(){ return say(["mn_06","mn_07"]); })
+    .then(function(){ return say(["mn_08","mn_09"]); })
+    .then(function(){ return sfx("door_open"); })
+    .then(function(){ return say(["mn_10"]); })
+    .then(function(){ return sfx("slippers"); })
+    .then(function(){ return say(["mn_11"]); })
+    .then(function(){ return sfx("steps"); })
+    .then(function(){ return sfx("outside_voices"); })
+    .then(function(){ return say(["mn_12","mn_13"]); })
+    .then(function(){ return sfx("shutter"); })
+    .then(function(){ return say(["mn_14"]); })
+    .then(function(){ return sfx("chair"); })
+    .then(function(){ return say(["mn_15"]); });
+}
+
+function dayOne(){
+  S.day=1;
+  curQueue=[dayCounter(1)];
+  say(curQueue)
+    .then(morningScene)
+    .then(function(){ setScene("أول يوم"); curQueue=["d1_01","d1_02","d1_03"]; return say(curQueue); })
+    .then(function(){ return sfx("shutter"); })
+    .then(function(){ return sfx("amb_shop"); })
+    .then(function(){ return say(["d1_04","d1_05"]); })
+    .then(function(){
+      var c = ageCat();
+      var creditLine = c==="young" ? "d1_06a" : (c==="mid" ? "d1_06b" : "d1_06c");
+      if (c==="young") { S.money -= 60; updMeters(); }
+      return say([creditLine,"d1_07"]);
+    })
+    .then(weatherScene)
+    .then(absenceCheck)
+    .then(hiringScene)
+    .then(supplierScene);
+}
+function supplierScene(){
+  setScene("الطلبية");
+  curQueue=["sup_01"];
+  say(curQueue)
+    .then(function(){ return say(["sup_02","sup_03"]); })
+    .then(function(){ return say(["nt_supplier"]); })
+    .then(function(){ return sfx("intuition"); })
+    .then(function(){ return say(["sup_inner","sup_q"]); })
+    .then(function(){
+      return choose([
+        {label:"أقول له يغيّرها",value:"a"},
+        {label:"أسكت وآخدها زي ما هي",value:"b"},
+        {label:"آخدها بسعر أقل",value:"c"}
+      ]);
+    })
+    .then(supplierResult)
+    .then(function(){ return say(["d1_08"]); })
+    .then(customerSayed);
+}
+function supplierResult(v){
+  S.flags.supplierChoice = v;
+  var pre = "sp_" + v + "_ha";
+  return say([pre, "sp_" + v + "_01", "sp_" + v + "_02"]).then(function(){
+    if (v === "a") { S.money -= 20; S.flags.supplierTrust = 1; }
+    if (v === "b") {
+      S.flags.cheatedGoods = 1;
+      var caught = Math.random() < 0.5;
+      S.flags.cheatCaught = caught ? 1 : 0;
+      if (caught) { S.rep -= 14; S.money -= 25; S.flags.reprimand = 1; return say(["ch_caught","ch_caught_02"]); }
+      S.money += 25; return say(["ch_pass"]);
+    }
+    if (v === "c") { S.money += 10; S.rep -= 4; S.flags.supplierTrust = 0; }
+    updMeters();
+  });
+}
+
+function customerSayed(){
+  setScene("عمو سيد");
+  curQueue=["c1_01"];
+  say(curQueue)
+    .then(function(){ return sfx("bell"); })
+    .then(function(){ return say([addrKey("sayed")]); })
+    .then(function(){ return say(["c1_02","c1_03"]); })
+    .then(function(){ return sfx("intuition"); })
+    .then(function(){ return say(["c1_04"]); })
+    .then(function(){ return sfx("bag"); })
+    .then(function(){ return sfx("drawer"); })
+    .then(function(){ return say(["c1_05","c1_06","c1_07"]); })
+    .then(function(){
+      S.money += 10; S.priceMemory["sayed"]=10; updMeters();
+      if (S.flags.emp) return say(["emp_day_help"]).then(customerHuda);
+      return customerHuda();
+    });
+}
+function customerHuda(){
+  setScene("أم خالد");
+  curQueue=["c2_01"];
+  say(curQueue)
+    .then(function(){ return sfx("bell"); })
+    .then(function(){ return say([addrKey("huda")]); })
+    .then(function(){ return say(["c2_02","c2_03","c2_q"]); })
+    .then(function(){ return say(["nt_price"]); })
+    .then(function(){ return sfx("intuition"); })
+    .then(function(){ return say(["c2_04"]); })
+    .then(function(){
+      return choose([
+        {label:"عشرة جنيه — نفس سعر عمو سيد",value:"fair"},
+        {label:"خمستاشر جنيه — تزوّد عليها",value:"over"}
+      ]);
+    })
+    .then(function(v){ return v==="fair" ? hudaFair() : hudaOver(); });
+}
+function hudaFair(){
+  S.chargedOver=false;
+  curQueue=["c2_fair_"+TCODE[S.temper]];
+  say(curQueue)
+    .then(function(){ return sfx("bag"); })
+    .then(function(){ return sfx("drawer"); })
+    .then(function(){ return say(["c2_fair_01","c2_fair_02"]); })
+    .then(function(){
+      S.money+=10; S.rep+=8; S.priceMemory["huda"]=10; updMeters();
+      return sfx("chime_good");
+    })
+    .then(customerKarim);
+}
+function hudaOver(){
+  S.chargedOver=true;
+  curQueue=["c2_over_"+TCODE[S.temper]];
+  say(curQueue)
+    .then(function(){ return sfx("bag"); })
+    .then(function(){ return sfx("drawer"); })
+    .then(function(){ return say(["c2_over_01","c2_over_02"]); })
+    .then(function(){
+      S.money+=15; S.rep-=12; S.priceMemory["huda"]=15; updMeters();
+      return sfx("chime_bad");
+    })
+    .then(customerKarim);
+}
+function customerKarim(){
+  setScene("كريم");
+  var intro = S.chargedOver
+    ? ["c3_01","c3_02","c3_03","c3_04","c3_05"]
+    : ["c3_01","c3_fair_01","c3_fair_02","c3_fair_03"];
+  curQueue=[intro[0]];
+  say([intro[0]])
+    .then(function(){ return sfx("bell"); })
+    .then(function(){ return say([addrKey("karim")]); })
+    .then(function(){ return say(intro.slice(1)); })
+    .then(function(){ return say(["nt_confront"]); })
+    .then(function(){ return sfx("intuition"); })
+    .then(function(){ return say(["c3_inner","c3_q"]); })
+    .then(function(){
+      return choose([
+        {label:"اعتذر وأقول الحق",value:"apol"},
+        {label:"أنكر — مفيش حاجة زي كده",value:"lie"},
+        {label:"اتجاهل وأكمّل شغلي",value:"ignore"}
+      ]);
+    })
+    .then(confrontResult);
+}
+function confrontResult(v){
+  S.confronted=v;
+  var pre={apol:"r1",lie:"r2",ignore:"r3"}[v];
+  curQueue=[pre+"_"+TCODE[S.temper]];
+  say(curQueue)
+    .then(function(){ return say([pre+"_01",pre+"_02",pre+"_03"]); })
+    .then(function(){
+      if(v==="apol"){ S.rep+=10; S.flags.apologized=1; }
+      else if(v==="lie"){ S.rep-=15; }
+      else { S.rep-=8; }
+      S.rep=Math.max(0,Math.min(100,S.rep)); updMeters();
+      return endOfDayOne();
+    });
+}
+
+/* ===================== ٥. تقرير اليوم ===================== */
+function moneyLine(prefix, amount){
+  var n=nearestNum(Math.abs(amount));
+  return [prefix,"num_"+n,"egp"];
+}
+var NUMSET=[0,5,10,15,20,25,30,35,40,45,50,60,70,80,90,100,120,150,200,250,300];
+function nearestNum(v){ var best=0,bd=1e9;
+  NUMSET.forEach(function(n){ var d=Math.abs(n-v); if(d<bd){bd=d;best=n;} }); return best; }
+
+function endOfDayOne(){
+  music(S.rep >= 50 ? "warm" : "sad");
+  S.dayLog.push({day:S.day,over:S.chargedOver,rep:S.rep,rain:S.flags.weather==="rain"});
+  setScene("تقرير اليوم");
+  var sales = S.priceMemory.sayed + S.priceMemory.huda;
+  var cost = 30;
+  var profit = sales - cost;
+  curQueue=["e1_01","e1_02"];
+  say(curQueue)
+    .then(function(){ return say(moneyLine("money_sales", sales)); })
+    .then(function(){ return say(moneyLine("money_cost", cost)); })
+    .then(function(){
+      if(profit>0) return say(moneyLine("money_profit", profit));
+      if(profit<0) return say(moneyLine("money_loss", profit));
+      return say(["money_zero"]);
+    })
+    .then(function(){ return say(["e1_06"]); })
+    .then(function(){
+      if(S.rep>=60) return say(["e1_rep_up"]);
+      if(S.rep>=40) return say(["e1_rep_same"]);
+      return say(["e1_rep_down"]);
+    })
+    .then(function(){
+      if(profit < 0){ S.flags.reprimand = 1; }
+      if(S.confronted==="apol") return say(["e1_chg_fair"]);
+      if(S.confronted==="lie") return say(["e1_chg_lie"]);
+      if(S.confronted==="ignore") return say(["e1_chg_ign"]);
+      return say(["e1_chg_over"]);
+    })
+    .then(smallWin)
+    .then(function(){ return sfx("shutter"); })
+    .then(function(){ return say(["e1_07","e1_08","e1_09","e1_10"]); })
+    .then(homeScene);
+}
+
+/* ===================== ٦. البيت والعيلة ===================== */
+function whoAsks(){
+  var c=ageCat();
+  if(c==="young") return S.gender==="m" ? "father" : "mother";
+  if(c==="mid") return "spouse";
+  return "self";
+}
+function homeScene(){
+  setScene("البيت");
+  var bad = S.flags.reprimand || S.flags.cheatCaught;
+  if (bad) {
+    music("sad");
+    return say(["h_01","h_02"]).then(function(){ return reprimandScene(); });
+  }
+  var warm = S.fam>=45;
+  curQueue=["h_01","h_02"];
+  say(curQueue)
+    .then(function(){ return sfx(warm?"home_warm":"home_cold"); })
+    .then(function(){ return say([warm?"h_03":"h_04"]); })
+    .then(function(){ return homeDialog(); });
+}
+function reprimandScene(){
+  music("sad");
+  var who = whoAsks();
+  var loss = S.flags.reprimand && !S.flags.cheatCaught;
+  var line = who==="father" ? (S.gender==="m"?"sc_father":"sc_father_f")
+           : who==="mother" ? (S.gender==="m"?"sc_mother":"sc_mother_f")
+           : who==="self" ? "sc_01"
+           : (S.gender==="m"?"sc_spouse":"sc_spouse_f");
+  curQueue=[line];
+  say(curQueue)
+    .then(function(){ return sfx("home_cold"); })
+    .then(function(){ if(loss) return say(["sc_loss_01","sc_loss_02"]); })
+    .then(function(){ return say(["sc_01","sc_02"]); })
+    .then(function(){ return sfx("chime_bad"); })
+    .then(function(){
+      S.fam -= 18; S.fam = Math.max(0, S.fam); updMeters();
+      return say(["sc_03"]);
+    })
+    .then(function(){ return say(["nt_home"]); })
+    .then(function(){ return sfx("intuition"); })
+    .then(function(){
+      return choose([
+        {label:"أعتذر وأقول الحق",value:"apol"},
+        {label:"أبرر وأقول إنها ظروف",value:"excuse"},
+        {label:"أسكت",value:"silent"}
+      ]);
+    })
+    .then(function(v){
+      if (v==="apol"){ S.fam += 12; updMeters(); return say(["hr_truth_"+TCODE[S.temper]]); }
+      if (v==="excuse"){ S.fam -= 4; updMeters(); return say(["hr_hide_"+TCODE[S.temper]]); }
+      S.fam -= 8; updMeters(); return say(["sc_after_01"]);
+    })
+    .then(function(){ return billsScene(); });
+}
+
+function homeDialog(){
+  var who=whoAsks();
+  if(who==="self"){
+    curQueue=["hf_self"];
+    say(curQueue).then(function(){ return choose([
+      {label:"اقعد مع نفسك وتفكر",value:"truth"},
+      {label:"تجنّب التفكير ونام",value:"hide"},
+      {label:"تكلّم مع حد في التليفون",value:"ask"}
+    ]);}).then(function(v){ return homeAnswer(v,who); });
+    return;
+  }
+  var ask = who==="father" ? (S.gender==="m"?"hf_father":"hf_father_f")
+          : who==="mother" ? (S.gender==="m"?"hf_mother":"hf_mother_f")
+          : (S.gender==="m"?"hf_spouse":"hf_spouse_f");
+  curQueue=[ask];
+  say(curQueue).then(function(){ return say(["ha_01"]); })
+    .then(function(){ return sfx("intuition"); })
+    .then(function(){ return choose([
+      {label:"أقول الحقيقة كاملة",value:"truth"},
+      {label:"أقول الدنيا ماشية وأخفي",value:"hide"},
+      {label:"أطلب رأيه قبل ما أتكلم",value:"ask"}
+    ]);}).then(function(v){ return homeAnswer(v,who); });
+}
+function homeAnswer(v,who){
+  var t=S.temper;
+  curQueue=["hr_"+v+"_"+TCODE[t]];
+  say(curQueue)
+    .then(function(){
+      if(v==="truth"){ S.fam+=10; S.flags.familyHonest=1; return say(["hr_truth_r1","hr_truth_r2"]); }
+      if(v==="hide"){ S.fam-=10; return say(["hr_hide_r1","hr_hide_r2"]); }
+      S.fam+=6; return say(["hr_ask_r1","hr_ask_r2"]);
+    })
+    .then(function(){
+      S.fam=Math.max(0,Math.min(100,S.fam)); updMeters();
+      return billsScene();
+    });
+}
+
+/* ===================== ٧. مصاريف البيت ===================== */
+function billsScene(){
+  setScene("مصاريف الشهر");
+  curQueue=["hm_01","hm_02"];
+  var cat=ageCat();
+  var catLine = cat==="young" ? (S.gender==="m"?"hm_young_m":"hm_young_f")
+              : cat==="mid" ? "hm_parent" : "hm_old";
+  var due = 70;
+  say(curQueue)
+    .then(function(){ return say([catLine]); })
+    .then(function(){
+      if(S.money < due){
+        S.fam-=12; S.money=Math.max(0,S.money-20); updMeters();
+        return say(["hm_broke"]).then(function(){ return nightScene(); });
+      }
+      return say(["nt_bills"]).then(function(){ return choose([
+        {label:"أدفع مصاريف البيت ("+due+" جنيه)",value:"pay"},
+        {label:"أأجّل الدفع",value:"skip"}
+      ]); }).then(function(v){
+        if(v==="pay"){
+          S.money-=due; S.fam+=10; S.flags.paidBills=1; updMeters();
+          return say(["hm_pay"]);
+        }
+        S.fam-=8; updMeters();
+        return say(["hm_skip"]);
+      }).then(function(){
+        if(S.fam>=55) return say(["fam_up"]);
+        if(S.fam>=40) return say(["fam_same"]);
+        return say(["fam_down"]);
+      }).then(nightScene);
+    });
+}
+
+/* ===================== ٨. الليل ===================== */
+function nightRoutine(){
+  setScene("الليل");
+  return say(["ev_01"])
+    .then(function(){ return sfx("door_open"); })
+    .then(function(){ return say(["ev_02"]); })
+    .then(function(){ return sfx("door_close"); })
+    .then(function(){ return say(["ev_03","ev_04"]); })
+    .then(function(){ return sfx("bell"); })
+    .then(function(){ return say(["ev_05"]); })
+    .then(function(){ return sfx("chair"); })
+    .then(function(){ return say(["ev_06"]); })
+    .then(function(){ return sfx("slippers"); })
+    .then(function(){ return say(["ev_07"]); })
+    .then(function(){ return sfx("steps"); })
+    .then(function(){ return say(["ev_08"]); })
+    .then(function(){ return sfx("room_open"); })
+    .then(function(){ return say(["ev_09"]); })
+    .then(function(){ return sfx("room_close"); })
+    .then(function(){ return say(["ev_10"]); })
+    .then(function(){ return sfx("bed"); })
+    .then(function(){ return say(["ev_11","ev_12"]); })
+    .then(function(){ return sfx("intuition"); })
+    .then(function(){ return say(["ev_13"]); })
+    .then(function(){ return sfx("light_switch"); })
+    .then(function(){ return say(["ev_14"]); });
+}
+
+function nightScene(){
+  setScene("الليل");
+  curQueue=["night_01"];
+  say(curQueue)
+    .then(function(){ return sfx("tension"); })
+    .then(function(){ return say(["night_02","night_03"]); })
+    .then(nightRoutine)
+    .then(function(){
+      S.cal=addDays(S.cal,1);
+      if(isBirthday(S.cal,S.birth)){
+        S.age+=1;
+        curQueue=["bd_01", S.age<=25?"bd_young":(S.age<=40?"bd_mid":"bd_old")];
+        updMeters();
+        return say(curQueue);
+      }
+    })
+    .then(dayTwo);
+}
+
+/* ===================== ٩. اليوم التاني: التحقيق ===================== */
+function dayTwo(){
+  S.day=2;
+  S.flags.stockShort = 1;
+  updMeters();
+  music("tense");
+  curQueue=[dayCounter(2)];
+  say(curQueue)
+    .then(function(){ setScene("اليوم التاني"); curQueue=["d2_01","d2_02","d2_03","d2_04"]; return say(curQueue); })
+    .then(function(){ return sfx("amb_shop"); })
+    .then(function(){ return sfx("intuition"); })
+    .then(function(){ return say(["d2_05","d2_06"]); })
+    .then(function(){ return sfx("bell"); })
+    .then(function(){ return say([addrKey("officer")]); })
+    .then(function(){ return say(["d2_07","d2_08"]); })
+    .then(function(){ return say(["nt_invest"]); })
+    .then(questionOne);
+}
+function questionOne(){
+  setScene("سؤال أول");
+  curQueue=["q1_01"];
+  say(curQueue)
+    .then(function(){
+      return choose([
+        {label:"أيوه، أنا اللي بقفل بيدي",value:"a"},
+        {label:"لأ، ساعات حد بيساعدني",value:"b"}
+      ]);
+    })
+    .then(function(v){
+      if(v==="a"){
+        return say(["q1_a_ha","q1_a_01"]).then(function(){ S.invest+=1; return questionTwo(); });
+      }
+      return say(["q1_b_ha","q1_b_01","q1_b_02","q1_b_03"]).then(function(){ S.invest-=1; return questionTwo(); });
+    });
+}
+function questionTwo(){
+  setScene("سؤال تاني");
+  curQueue=["q2_01"];
+  say(curQueue)
+    .then(function(){
+      return choose([
+        {label:"محدش غيري",value:"a"},
+        {label:"كريم بيدخل يحط البضاعة",value:"b"}
+      ]);
+    })
+    .then(function(v){
+      if(v==="a"){
+        return say(["q2_a_ha","q2_a_01"]).then(function(){ S.invest+=1; return questionThree(); });
+      }
+      return say(["q2_b_ha","q2_b_01"]).then(function(){ S.invest+=0; return questionThree(); });
+    });
+}
+function questionThree(){
+  setScene("سؤال تالت");
+  curQueue=["q3_01"];
+  say(curQueue)
+    .then(function(){
+      return choose([
+        {label:"لأ، مش شاكك في حد",value:"a"},
+        {label:"أيوه، في حد بيسأل عن أسعاري كتير",value:"b"},
+        {label:"مش عارف، وده اللي مخوفني",value:"c"}
+      ]);
+    })
+    .then(function(v){
+      if(v==="a"){ S.invest+=0; return say(["q3_a_ha","q3_a_01"]); }
+      if(v==="b"){ S.invest+=1; return say(["q3_b_ha","q3_b_01","q3_b_02"]); }
+      S.invest+=1; return say(["q3_c_ha","q3_c_01"]);
+    })
+    .then(verdict);
+}
+function verdict(){
+  music(S.rep >= 55 ? "warm" : "tense");
+  setScene("نتيجة التحقيق");
+  var good = (S.invest >= 2) || (S.rep >= 65);
+  curQueue=[good?"v_good_01":"v_bad_01"];
+  say(curQueue)
+    .then(function(){
+      if(good){ S.rep+=12; return say(["v_good_02","v_good_03"]); }
+      S.rep-=12; return say(["v_bad_02","v_bad_03"]);
+    })
+    .then(function(){
+      S.rep=Math.max(0,Math.min(100,S.rep)); updMeters();
+      return sfx(good?"chime_good":"chime_bad");
+    })
+    .then(nearMiss)
+    .then(function(){ return say(["z_01","z_02","z_03"]); })
+    .then(function(){ return sfx("tension"); })
+    .then(function(){ return say(["z_04","z_05","z_06"]); })
+    .then(approachLine)
+    .then(dayLoopIntro);
+}
+
+/* ===================== ١٠. حلقة الأيام ===================== */
+function dayLoopIntro(){
+  setScene("أيام جاية");
+  curQueue=["lp_end"];
+  say(curQueue)
+    .then(function(){
+      return choose([
+        {label:"أكمّل يوم تاني",value:"more"},
+        {label:"أقفل اللعبة",value:"stop"}
+      ]);
+    })
+    .then(function(v){
+      if(v==="stop") return gameOver("وقفت اللعبة. المحل مستني لما ترجع.");
+      return loopDay();
+    });
+}
+
+function loopDay(){
+  S.day+=1;
+  S.cal=addDays(S.cal,1);
+  updMeters();
+  music(S.rep >= 55 ? "warm" : (S.rep >= 35 ? "calm" : "sad"));
+  curQueue=[dayCounter(S.day)];
+  say(curQueue)
+    .then(morningScene)
+    .then(function(){ setScene("يوم "+S.day); curQueue=["lp_01"]; return say(curQueue); })
+    .then(function(){
+      // موسم
+      var m=S.cal.m, s=null;
+      if(m===9) s="sea_school";
+      else if(m===6||m===7||m===8) s="sea_summer";
+      if(s) return say([s+"_01", s+"_02"]);
+    })
+    .then(function(){
+      if(isBirthday(S.cal,S.birth)){
+        S.age+=1; updMeters();
+        return say(["lp_birthday","bd_01", S.age<=25?"bd_young":(S.age<=40?"bd_mid":"bd_old")]);
+      }
+    })
+    .then(weatherScene)
+    .then(function(){ return say(["lp_02","lp_03","lp_04","lp_05"]); })
+    .then(callbackLine)
+    .then(function(){ return sfx("intuition"); })
+    .then(function(){ return say(["lp_inner"]); })
+    .then(function(){
+      return choose([
+        {label:"أبيع بالسعر العادل",value:"fair"},
+        {label:"أبيع بسعر أعلى",value:"over"}
+      ]);
+    })
+    .then(function(v){
+      if(v==="fair"){ S.money+=95; S.rep+=4; return say(["lp_fair"]); }
+      S.money+=115; S.rep-=6; return say(["lp_over"]);
+    })
+    .then(function(){
+      S.rep=Math.max(0,Math.min(100,S.rep)); updMeters();
+      return sfx("shutter");
+    })
+    .then(smallWin)
+    .then(function(){ return say(["lp_close_01","lp_close_02"]); })
+    .then(function(){ return say([S.rep>=50?"lp_rep_good":"lp_rep_bad"]); })
+    .then(approachLine)
+    .then(function(){ return sfx(S.fam>=45?"home_warm":"home_cold"); })
+    .then(function(){ return say(["lp_fam_ask"]); })
+    .then(function(){ return loopHome(); })
+    .then(function(){ return say(["lp_bills"]); })
+    .then(function(){ return loopBills(); })
+    .then(function(){
+      return choose([
+        {label:"أكمّل يوم كمان",value:"more"},
+        {label:"أقفل اللعبة",value:"stop"}
+      ]);
+    })
+    .then(function(v){
+      if(v==="stop") return gameOver("خلصت النهاردة. المحل مستني بكرة.");
+      return loopDay();
+    });
+}
+
+function loopHome(){
+  var who=whoAsks();
+  var ask = who==="self" ? "hf_self"
+    : who==="father" ? (S.gender==="m"?"hf_father":"hf_father_f")
+    : who==="mother" ? (S.gender==="m"?"hf_mother":"hf_mother_f")
+    : (S.gender==="m"?"hf_spouse":"hf_spouse_f");
+  return say([ask,"ha_01"]).then(function(){ return sfx("intuition"); }).then(function(){
+    return choose([
+      {label:"أقول الحقيقة",value:"truth"},
+      {label:"أخفي وأقول الدنيا ماشية",value:"hide"}
+    ]);
+  }).then(function(v){
+    if(v==="truth"){ S.fam+=6; updMeters(); return say(["hr_truth_"+TCODE[S.temper],"hr_truth_r1","hr_truth_r2"]); }
+    S.fam-=6; updMeters(); return say(["hr_hide_"+TCODE[S.temper],"hr_hide_r1","hr_hide_r2"]);
+  });
+}
+function loopBills(){
+  var due=70;
+  if(S.money<due){ S.fam-=8; S.money=Math.max(0,S.money-15); updMeters(); return say(["hm_broke"]); }
+  return choose([
+    {label:"أدفع مصاريف البيت",value:"pay"},
+    {label:"أأجل",value:"skip"}
+  ]).then(function(v){
+    if(v==="pay"){ S.money-=due; S.fam+=8; updMeters(); return say(["hm_pay","fam_up"]); }
+    S.fam-=6; updMeters(); return say(["hm_skip","fam_down"]);
+  });
+}
+
+function gameOver(msg){
+  setScene("نهاية الجلسة");
+  $choices.innerHTML="";
+  var p=document.createElement("p");
+  p.textContent=msg;
+  $choices.appendChild(p);
+  var sum=document.createElement("p");
+  sum.textContent="ملخص: "+S.name+"، "+S.age+" سنة، فلوس "+S.money+" جنيه، سمعة "+repWord(S.rep)+"، بيت "+repWord(S.fam)+".";
+  $choices.appendChild(sum);
+  var b=document.createElement("button");
+  b.type="button"; b.textContent="أبدأ من الأول";
+  b.setAttribute("aria-label","إعادة اللعبة من البداية");
+  b.addEventListener("click",function(){ boot(); });
+  $choices.appendChild(b); b.focus();
+  say(["cred_end"]);
+  announce("خلصت الجلسة.");
+}
+
+/* ===================== تشغيل ===================== */
+function gate() {
+  setScene("محل محمد");
+  $narr.textContent = "لعبة سوبر ماركت صوتية. كلها بالسمع.";
+  $choices.innerHTML = "";
+  var b = document.createElement("button");
+  b.type = "button"; b.textContent = "ابدأ اللعبة";
+  b.setAttribute("aria-label", "ابدأ اللعبة");
+  b.addEventListener("click", function () { $choices.innerHTML = ""; preloadAll(); musicInit(); music("calm"); boot(); });
+  $choices.appendChild(b);
+  var ab = document.createElement("button");
+  ab.type = "button"; ab.textContent = "عن اللعبة";
+  ab.setAttribute("aria-label", "عن اللعبة");
+  ab.addEventListener("click", function () { $choices.innerHTML = ""; aboutScene(); });
+  $choices.appendChild(ab);
+  b.focus();
+  swRegister();
+  checkUpdate().then(function () {
+    if (UPD.state === "available") {
+      setTimeout(function () {
+        var extra = document.createElement("button");
+        extra.type = "button";
+        extra.textContent = "في تحديث جديد — حدّث";
+        extra.setAttribute("aria-label", "في تحديث جديد للعبة، اضغط للتحديث");
+        extra.addEventListener("click", applyUpdate);
+        $choices.appendChild(extra);
+        announce("في تحديث جديد للعبة.");
+      }, 400);
+    }
+  });
+  if (TEST) autoTest();
+}
+window.__err=[];window.__dbg=[];
+window.addEventListener("error",function(e){ var m=String(e.message||e)+" @"+(e.filename||"")+":"+(e.lineno||""); window.__err.push(m); var d=document.getElementById("trace"); if(d) d.textContent+="\nFATAL "+m; });
+window.addEventListener("unhandledrejection",function(e){ var m="REJ:"+String(e.reason&&e.reason.stack||e.reason); window.__err.push(m); var d=document.getElementById("trace"); if(d) d.textContent+="\nFATAL "+m; });
+function autoTest() {
+  var trace = [], clicks = 0, stop = false;
+  var d = document.createElement("div"); d.id = "trace"; document.body.appendChild(d);
+  function dump() {
+    d.textContent = "CLICKS=" + clicks + "\nMISSING=" + JSON.stringify(window.__missing || []) +
+      "\nIDS=" + ((window.__ids || []).length) + "\nSCENE=" + $scene.textContent +
+      "\nLAT=" + JSON.stringify((window.__lat||[]).slice(0,40)) + "\nUNIQIDS=" + JSON.stringify(Object.keys(window.__uniq||{})) + "\nTICKS=" + (window.__ticks||0) + " BTNS=" + $choices.querySelectorAll("button").length + "\nERR=" + JSON.stringify(window.__err||[]) + "\nDBG=" + JSON.stringify((window.__dbg||[]).slice(-25)) + "\n---\n" + trace.slice(-40).join("\n");
+  }
+  function tick() {
+    window.__ticks = (window.__ticks||0)+1;
+    if (stop) return;
+    var btns = $choices.querySelectorAll("button");
+    if (!btns.length) { setTimeout(tick, 5); return; }
+    var pick = btns[0];
+    var inp = $choices.querySelector("input");
+    if (inp) {
+      inp.value = "محمد";
+      for (var j = 0; j < btns.length; j++) {
+        if (/تمام/.test(btns[j].textContent)) { pick = btns[j]; break; }
+      }
+    } else if ($scene.textContent === "أيام جاية") {
+      window.__loopCount = (window.__loopCount || 0) + 1;
+      if (window.__loopCount === 1 && btns[0]) pick = btns[0];
+    } else {
+      for (var i = 0; i < btns.length; i++) {
+        if ($scene.textContent === "نهاية الجلسة" && btns[i].textContent.indexOf("أبدأ من الأول") >= 0) { pick = btns[i]; break; }
+      }
+    }
+    clicks++;
+    trace.push($scene.textContent + " | " + pick.textContent.slice(0, 40));
+    dump();
+    if (clicks > 400) { stop = true; dump(); return; }
+    try { pick.click(); } catch(err) { dump(); d.textContent += "\nTHROW " + err.message; return; }
+    setTimeout(tick, 5);
+  }
+  setInterval(dump, 120);
+  setTimeout(function(){
+    var ids=Object.keys(BANK), ready=0, dur=0, fail=0;
+    ids.forEach(function(k){
+      var el=BANK[k].el;
+      if(el.readyState>=3) ready++;
+      if(el.duration>0) dur++;
+      if(BANK[k].failed) fail++;
+    });
+    var d2=document.createElement("div"); d2.id="bank";
+    d2.textContent="BANK total="+ids.length+" readyState3="+ready+" hasDuration="+dur+" failed="+fail;
+    document.body.appendChild(d2);
+  }, 3000);
+  setTimeout(tick, 10);
+}
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", gate);
+} else { gate(); }
+
+})();

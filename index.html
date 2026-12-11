@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f1216">
+<link rel="manifest" href="app.webmanifest">
+<title>محل محمد — لعبة سوبر ماركت صوتية</title>
+<style>
+:root{--bg:#0f1216;--fg:#f3f5f7;--dim:#9fb0c0;--btn:#1d2733;--btnb:#3d5a7a;--acc:#63b3ed;--warn:#f6ad55;--good:#68d391}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--fg);
+  font-family:"Noto Naskh Arabic","Amiri","Segoe UI",system-ui,sans-serif;
+  font-size:20px;line-height:1.7;-webkit-text-size-adjust:100%}
+#app{max-width:44rem;margin:0 auto;padding:1rem 1rem 5rem}
+h1{font-size:1.4rem;margin:.2rem 0 .6rem}
+h2{font-size:1.15rem;margin:.2rem 0 .5rem;color:var(--acc)}
+#meters{display:flex;gap:.6rem;flex-wrap:wrap;font-size:.85rem;color:var(--dim);
+  border-bottom:1px solid #22303f;padding-bottom:.5rem;margin-bottom:.8rem}
+#meters span{white-space:nowrap}
+#narration{font-size:1.05rem;min-height:3.5rem;margin:.4rem 0 .9rem;color:var(--fg)}
+#choices{display:flex;flex-direction:column;gap:.6rem;margin:.4rem 0 1rem}
+button{font:inherit;color:var(--fg);background:var(--btn);border:2px solid var(--btnb);
+  border-radius:.8rem;padding:.85rem 1rem;text-align:right;width:100%;min-height:3.2rem;
+  cursor:pointer}
+button:hover{background:#26313f}
+button:focus{outline:3px solid var(--acc);outline-offset:2px;background:#26313f}
+button:active{transform:scale(.99)}
+.uname{background:#0b0f14;border:2px solid var(--btnb);border-radius:.8rem;padding:.8rem 1rem;margin:.2rem 0}
+.uname-label{color:var(--dim);font-size:.85rem}
+.uname-val{font-family:ui-monospace,monospace;font-size:1.15rem;letter-spacing:.06em;direction:ltr;text-align:left;margin:.3rem 0;user-select:all}
+.uname-hint{color:var(--dim);font-size:.85rem}
+.linkbtn{display:block;text-align:center;text-decoration:none;background:var(--btn);border:2px solid var(--btnb);border-radius:.8rem;padding:.85rem 1rem;min-height:3.2rem;color:var(--fg);line-height:1.4}
+.linkbtn:focus{outline:3px solid var(--acc);outline-offset:2px}
+button[disabled]{opacity:.5}
+#controls{position:fixed;inset-inline:0;bottom:0;background:#141a21;
+  border-top:1px solid #22303f;padding:.5rem;display:flex;gap:.4rem;flex-wrap:wrap;
+  justify-content:center;z-index:9}
+#controls button{width:auto;flex:1 1 8rem;min-height:2.8rem;font-size:.9rem;padding:.5rem .6rem}
+#status{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+input[type=text]{font:inherit;color:var(--fg);background:#0b0f14;border:2px solid var(--btnb);
+  border-radius:.6rem;padding:.7rem .8rem;width:100%;min-height:3.2rem}
+label{display:block;margin:.5rem 0 .3rem;color:var(--dim);font-size:.9rem}
+#log{font-size:.85rem;color:var(--dim);margin-top:1rem}
+#log li{margin:.2rem 0}
+.hidden{display:none!important}
+#bigmoney{font-size:1.1rem;color:var(--good);margin:.4rem 0}
+</style>
+</head>
+<body>
+<div id="app">
+  <h1 id="hdr">محل صوتي</h1>
+  <div id="meters" aria-label="المؤشرات">
+    <span id="m-money">فلوس: —</span>
+    <span id="m-rep">سمعة: —</span>
+    <span id="m-fam">بيت: —</span>
+    <span id="m-date">—</span>
+  </div>
+  <h2 id="scene">جاهز</h2>
+  <p id="narration" aria-hidden="true"></p>
+  <div id="choices" role="group" aria-label="الاختيارات"></div>
+  <div id="status" role="status" aria-live="polite"></div>
+</div>
+<div id="controls" role="group" aria-label="أدوات">
+  <button id="b-repeat" aria-label="تكرار آخر صوت">تكرار آخر صوت (R)</button>
+  <button id="b-step" aria-label="إعادة الخطوة من أولها">إعادة الخطوة</button>
+  <button id="b-log" aria-label="سجل آخر الأصوات">السجل</button>
+  <button id="b-settings" aria-label="الإعدادات">الإعدادات</button>
+  <button id="b-notebook" aria-label="دفتر المحل — اسأل عن امبارح والفلوس والسمعة والمخزن">الدفتر</button>
+  <button id="b-rate" aria-label="سرعة الكلام">السرعة: عادي</button>
+</div>
+<script src="version.js"></script>
+<script src="manifest.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
