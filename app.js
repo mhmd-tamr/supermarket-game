@@ -199,6 +199,40 @@ function newer(a, b) {
   return false;
 }
 
+/* بينطق رقم النسخة من window.APP_VERSION نفسه: 1.2.0 -> النسخة، واحد، اتنين، صفر */
+function verSay(v) {
+  var parts = String(v || window.APP_VERSION || "0").split(".");
+  var out = ["ver_word"];
+  for (var i = 0; i < parts.length; i++) {
+    var d = String(parts[i]);
+    for (var j = 0; j < d.length; j++) {
+      var c = d.charAt(j);
+      if (c >= "0" && c <= "9") out.push("ver_" + c);
+    }
+  }
+  return out;
+}
+function verText(v) {
+  var parts = String(v || window.APP_VERSION || "0").split(".");
+  return parts.join(".");
+}
+
+/* آخر نسخة شغّلت على الجهاز ده — عشان نعرف نقول إن التحديث حصل */
+var VER_KEY = "mahal_seen_version";
+function seenVersion() {
+  try { return localStorage.getItem(VER_KEY); } catch (e) { return null; }
+}
+function markVersion() {
+  try { localStorage.setItem(VER_KEY, window.APP_VERSION); } catch (e) {}
+}
+/* بترجّع true لو النسخة اتغيرت من آخر مرة، وبتحفظ الجديدة */
+function versionChanged() {
+  var old = seenVersion();
+  markVersion();
+  if (!old) return false;          // أول تشغيل: مفيش حاجة نقولها
+  return old !== window.APP_VERSION;
+}
+
 function swRegister() {
   if (TEST) return;
   if (!("serviceWorker" in navigator)) return;
@@ -505,6 +539,11 @@ function aboutScene() {
       cp.setAttribute("aria-label", "نسخ اسم المستخدم على واتساب");
       cp.addEventListener("click", copyUser);
       $choices.appendChild(cp);
+      var vb2 = document.createElement("button");
+      vb2.type = "button"; vb2.textContent = "النسخة: " + verText();
+      vb2.setAttribute("aria-label", "النسخة الحالية " + verText() + ". اضغط تسمعها");
+      vb2.addEventListener("click", function () { say(verSay()); });
+      $choices.appendChild(vb2);
       var b = document.createElement("button");
       b.type = "button"; b.textContent = "رجوع";
       b.setAttribute("aria-label", "رجوع لشاشة البداية");
@@ -573,6 +612,11 @@ function settingsScene() {
           b.addEventListener("click", function () { adjust(it.k); paint(); });
           $choices.appendChild(b);
         });
+        var vb = document.createElement("button");
+        vb.type = "button"; vb.textContent = "النسخة: " + verText();
+        vb.setAttribute("aria-label", "النسخة الحالية " + verText() + ". اضغط تسمعها");
+        vb.addEventListener("click", function () { say(verSay()); });
+        $choices.appendChild(vb);
         var more = document.createElement("button");
         more.type = "button"; more.textContent = "خيارات تانية";
         more.setAttribute("aria-label", "خيارات إضافية: صوت المكان وسرعة الكلام");
@@ -872,7 +916,13 @@ document.addEventListener("keydown",function(e){
 });
 window.__S = function(){ return S; };
 window.__boot = boot;
-function boot(){ S=newState(); updMeters(); applySettings(); runIntro(); }
+function boot(){
+  S=newState(); updMeters(); applySettings();
+  // لو النسخة اتغيرت من آخر مرة اللعبة اتفتحت، نقولها مرة واحدة
+  var changed = versionChanged();
+  if (!changed) return runIntro();
+  say(["upd_done"]).then(runIntro);
+}
 
 /* ===================== ١. المقدمة ===================== */
 function runIntro(){
@@ -1659,6 +1709,7 @@ function gate() {
   $choices.appendChild(ab);
   b.focus();
   swRegister();
+  if (UPD.reg && UPD.reg.update) { try { UPD.reg.update(); } catch (e) {} }
   checkUpdate().then(function () {
     if (UPD.state === "available") {
       setTimeout(function () {
