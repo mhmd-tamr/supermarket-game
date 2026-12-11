@@ -1,9 +1,13 @@
-/* سوبر ماركت بالصوت — محرك اللعبة الصوتية. كله أوفلاين. */
+/* لعبة المحل — محرك اللعبة الصوتية. كله أوفلاين. */
 (function () {
 "use strict";
 var MAN = window.MANIFEST || { lines: {}, voices: {} };
 var LINES = MAN.lines || {};
 var AUDIO_EXT = [".mp3", ".wav", ".ogg", ".m4a"];
+var SFX_NAMES = ["bell","bag","drawer","shutter","coin","key","steps","intuition","tension",
+  "chime_good","chime_bad","amb_shop","amb_street","home_warm","home_cold","alarm","water",
+  "wardrobe","fragrance","door_open","door_close","slippers","chair","room_open","room_close",
+  "bed","light_switch","outside_voices","rain","fridge"];
 var audioCache = {};
 function srcFor(id, i) { return "audio/" + id + AUDIO_EXT[i]; }
 function getAudio(id) {
@@ -21,7 +25,7 @@ function getAudio(id) {
 }
 var S = null;
 function newState() {
-  return { country:"eg", name:"", nameSlug:"", gender:"m", temper:"hadi", age:25,
+  return { country:"eg", name:"", nameSlug:"", gender:"m", temper:"hadi", age:25, energy:95,
     birth:{m:0,d:0}, cal:{y:2026,m:9,d:1}, day:1,
     money:200, rep:50, fam:55, priceMemory:{}, flags:{},
     chargedOver:false, confronted:"", invest:0, log:[], dayLog:[] };
@@ -45,7 +49,7 @@ var INTRO_IDS = ["i_01","i_02","i_03","i_04","i_05","nt_age","nt_risk","i_06",
 function makeSlot(id) {
   var el = new Audio();
   el.preload = "auto";
-  var slot = { el: el, ready: false, failed: false, idx: 0, srcSet: false };
+  var slot = { el: el, ready: false, failed: false, idx: 0, srcSet: false, kind: "voice" };
   el.addEventListener("canplaythrough", function () { slot.ready = true; pump(); });
   el.addEventListener("loadeddata", function () { slot.ready = true; pump(); });
   el.addEventListener("error", function () {
@@ -73,7 +77,11 @@ function pump() {
       slot.el.addEventListener("loadeddata", done, { once: true });
       slot.el.addEventListener("error", done, { once: true });
       setTimeout(done, 5000);
-      if (!slot.srcSet) { slot.el.src = "audio/" + id + AUDIO_EXT[0]; slot.srcSet = true; }
+      if (!slot.srcSet) {
+        if (slot.kind === "sfx") { slot.el.src = "sfx/" + id + ".mp3"; }
+        else { slot.el.src = "audio/" + id + AUDIO_EXT[0]; }
+        slot.srcSet = true;
+      }
       slot.el.load();
     })(s);
   }
@@ -94,11 +102,11 @@ function preloadAll() {
   var ids = Object.keys(LINES);
   preload(INTRO_IDS, true);
   preload(ids.filter(function (i) { return INTRO_IDS.indexOf(i) < 0; }), false);
-  ["bell","bag","drawer","shutter","coin","key","steps","intuition","tension",
-   "chime_good","chime_bad","amb_shop","amb_street","home_warm","home_cold"].forEach(function (n) {
+  SFX_NAMES.forEach(function (n) {
+    if (BANK[n]) return;
     var el = new Audio("sfx/" + n + ".mp3");
     el.preload = "auto";
-    BANK[n] = { el: el, ready: false, failed: false, idx: 0 };
+    BANK[n] = { el: el, ready: false, failed: false, idx: 0, srcSet: true, kind: "sfx" };
     el.load();
   });
 }
@@ -109,7 +117,11 @@ function playSlot(id, isSfx) {
     var slot = BANK[id];
     if (!slot || slot.failed) return res(false);
     var el = slot.el;
-    if (!slot.srcSet) { el.src = "audio/" + id + AUDIO_EXT[0]; slot.srcSet = true; }
+    if (!slot.srcSet) {
+      if (slot.kind === "sfx") { el.src = "sfx/" + id + ".mp3"; }
+      else { el.src = "audio/" + id + AUDIO_EXT[0]; }
+      slot.srcSet = true;
+    }
     var done = false;
     var guard;
     function fin(ok) {
@@ -716,7 +728,8 @@ function sfx(name) {
   if (!BANK[name]) {
     var el = new Audio("sfx/" + name + ".mp3");
     el.preload = "auto";
-    BANK[name] = { el: el, ready: false, failed: false, idx: 0 };
+    BANK[name] = { el: el, ready: false, failed: false, idx: 0, srcSet: true, kind: "sfx" };
+    el.load();
   }
   return playSlot(name, true).then(function () {});
 }
@@ -730,7 +743,7 @@ function say(ids) {
 var $hdr=document.getElementById("hdr"), $scene=document.getElementById("scene"),
     $narr=document.getElementById("narration"), $choices=document.getElementById("choices"),
     $status=document.getElementById("status");
-function setScene(t){ $scene.textContent=t; $hdr.textContent=t; document.title=t+" — سوبر ماركت بالصوت"; }
+function setScene(t){ $scene.textContent=t; $hdr.textContent=t; document.title=t+" — لعبة المحل"; }
 function announce(m){ $status.textContent=""; setTimeout(function(){ $status.textContent=m; },30); }
 function repWord(v){ if(v>=75)return "عالية"; if(v>=55)return "كويسة"; if(v>=40)return "متوسطة"; if(v>=25)return "ضعيفة"; return "وحشة"; }
 var MONTHS=["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
@@ -739,6 +752,7 @@ function updMeters(){
   document.getElementById("m-money").textContent="فلوس: "+S.money+" جنيه";
   document.getElementById("m-rep").textContent="سمعة: "+repWord(S.rep);
   document.getElementById("m-fam").textContent="بيت: "+repWord(S.fam);
+  var e=document.getElementById("m-energy"); if(e) e.textContent="طاقة: "+S.energy;
   document.getElementById("m-date").textContent=dateStr(S.cal);
 }
 function choose(opts){
@@ -964,27 +978,23 @@ function createAge(){
   setScene("عندك كام سنة");
   curQueue=["a_01"];
   say(curQueue).then(function(){
-    return choose([
-      {label:"عشرين سنة",value:20},
-      {label:"خمسة وعشرين",value:25},
-      {label:"أكبر",value:"more"}
-    ]).then(function(v){
-      if(v!=="more") return v;
-      return choose([
-        {label:"خمسة وتلاتين",value:35},
-        {label:"أربعين",value:40},
-        {label:"خمسين",value:50}
-      ]).then(function(v2){
-        if(v2!==50) return v2;
-        return choose([
-          {label:"خمسين",value:50},
-          {label:"ستين",value:60},
-          {label:"رجوع",value:"back"}
-        ]).then(function(v3){ return v3==="back" ? 50 : v3; });
+    function band(a,b,c){ return choose([{label:a[0],value:a[1]},{label:b[0],value:b[1]},{label:c[0],value:c[1]}]); }
+    return band(["عشرين سنة",20],["خمسة وعشرين",25],["أكبر",0])
+      .then(function(v){
+        if(v!==0) return v;
+        return band(["تلاتين",30],["خمسة وتلاتين",35],["أكبر",0])
+          .then(function(v2){
+            if(v2!==0) return v2;
+            return band(["أربعين",40],["خمسة وأربعين",45],["أكبر",0])
+              .then(function(v3){
+                if(v3!==0) return v3;
+                return band(["خمسين",50],["خمسة وخمسين",55],["ستين",60]);
+              });
+          });
       });
-    });
   }).then(function(v){
     S.age=v;
+    S.energy = ({20:100,25:96,30:92,35:88,40:84,45:76,50:68,55:60,60:52})[v] || 90;
     // تاريخ الميلاد: يبدأ اللاعب في تاريخ محسوب من عمره
     var now=new Date();
     S.birth={m:now.getUTCMonth()+1, d:now.getUTCDate()};
@@ -1010,10 +1020,9 @@ function morningScene(){
     .then(function(){ return sfx("water"); })
     .then(function(){ return say(["mn_03"]); })
     .then(function(){ return sfx("wardrobe"); })
-    .then(function(){ return say(["mn_04"]); })
     .then(function(){ return sfx("fragrance"); })
     .then(function(){ return say(["mn_05"]); })
-    .then(function(){ return say(["mn_06","mn_07"]); })
+    .then(function(){ return say(["mn_06"]); })
     .then(function(){ return say(["mn_08","mn_09"]); })
     .then(function(){ return sfx("door_open"); })
     .then(function(){ return say(["mn_10"]); })
@@ -1035,6 +1044,8 @@ function dayOne(){
     .then(morningScene)
     .then(function(){ setScene("أول يوم"); curQueue=["d1_01","d1_02","d1_03"]; return say(curQueue); })
     .then(function(){ return sfx("shutter"); })
+    .then(function(){ return sfx("fridge"); })
+    .then(function(){ return sfx("fridge"); })
     .then(function(){ return sfx("amb_shop"); })
     .then(function(){ return say(["d1_04","d1_05"]); })
     .then(function(){
@@ -1095,6 +1106,7 @@ function customerSayed(){
     .then(function(){ return say(["c1_04"]); })
     .then(function(){ return sfx("bag"); })
     .then(function(){ return sfx("drawer"); })
+    .then(function(){ return sfx("coin"); })
     .then(function(){ return say(["c1_05","c1_06","c1_07"]); })
     .then(function(){
       S.money += 10; S.priceMemory["sayed"]=10; updMeters();
@@ -1126,6 +1138,7 @@ function hudaFair(){
   say(curQueue)
     .then(function(){ return sfx("bag"); })
     .then(function(){ return sfx("drawer"); })
+    .then(function(){ return sfx("coin"); })
     .then(function(){ return say(["c2_fair_01","c2_fair_02"]); })
     .then(function(){
       S.money+=10; S.rep+=8; S.priceMemory["huda"]=10; updMeters();
@@ -1139,6 +1152,7 @@ function hudaOver(){
   say(curQueue)
     .then(function(){ return sfx("bag"); })
     .then(function(){ return sfx("drawer"); })
+    .then(function(){ return sfx("coin"); })
     .then(function(){ return say(["c2_over_01","c2_over_02"]); })
     .then(function(){
       S.money+=15; S.rep-=12; S.priceMemory["huda"]=15; updMeters();
@@ -1482,7 +1496,9 @@ function verdict(){
       S.rep-=12; return say(["v_bad_02","v_bad_03"]);
     })
     .then(function(){
-      S.rep=Math.max(0,Math.min(100,S.rep)); updMeters();
+      S.rep=Math.max(0,Math.min(100,S.rep));
+      S.energy=Math.max(10, S.energy-6);
+      updMeters();
       return sfx(good?"chime_good":"chime_bad");
     })
     .then(nearMiss)
@@ -1519,6 +1535,8 @@ function loopDay(){
   say(curQueue)
     .then(morningScene)
     .then(function(){ setScene("يوم "+S.day); curQueue=["lp_01"]; return say(curQueue); })
+    .then(function(){ return sfx("fridge"); })
+    .then(function(){ return sfx("amb_shop"); })
     .then(function(){
       // موسم
       var m=S.cal.m, s=null;
@@ -1533,10 +1551,11 @@ function loopDay(){
       }
     })
     .then(weatherScene)
-    .then(function(){ return say(["lp_02","lp_03","lp_04","lp_05"]); })
+    .then(function(){ return say(["lp_02","lp_04"]); })
     .then(callbackLine)
     .then(function(){ return sfx("intuition"); })
     .then(function(){ return say(["lp_inner"]); })
+    .then(function(){ return sfx("bell"); })
     .then(function(){
       return choose([
         {label:"أبيع بالسعر العادل",value:"fair"},
@@ -1544,16 +1563,21 @@ function loopDay(){
       ]);
     })
     .then(function(v){
-      if(v==="fair"){ S.money+=95; S.rep+=4; return say(["lp_fair"]); }
-      S.money+=115; S.rep-=6; return say(["lp_over"]);
+      var eb = Math.round(Math.max(0, S.energy-50)*0.45);
+      if(v==="fair"){ S.money+=95+eb; S.rep+=4; return say(["lp_fair"]); }
+      S.money+=115+eb; S.rep-=6; return say(["lp_over"]);
     })
+    .then(function(){ return sfx("bag"); })
+    .then(function(){ return sfx("drawer"); })
+    .then(function(){ return sfx("coin"); })
     .then(function(){
       S.rep=Math.max(0,Math.min(100,S.rep)); updMeters();
-      return sfx("shutter");
+      return sfx("shutter").then(function(){ return sfx("key"); });
     })
     .then(smallWin)
     .then(function(){ return say(["lp_close_01","lp_close_02"]); })
     .then(function(){ return say([S.rep>=50?"lp_rep_good":"lp_rep_bad"]); })
+    .then(function(){ if(S.energy<=35) return say(["lp_tired"]); })
     .then(approachLine)
     .then(function(){ return sfx(S.fam>=45?"home_warm":"home_cold"); })
     .then(function(){ return say(["lp_fam_ask"]); })
@@ -1620,7 +1644,7 @@ function gameOver(msg){
 
 /* ===================== تشغيل ===================== */
 function gate() {
-  setScene("سوبر ماركت بالصوت");
+  setScene("لعبة المحل");
   $narr.textContent = "لعبة سوبر ماركت صوتية. كلها بالسمع.";
   $choices.innerHTML = "";
   var b = document.createElement("button");
