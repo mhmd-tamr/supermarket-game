@@ -1,21 +1,97 @@
 /* سوبر ماركت بالصوت — service worker
    الهدف: اللعبة تفضل شغالة أوفلاين، والتحديث يوصل من غير ما حد ينزّل حاجة.
-   استراتيجية: cache-first لكل الملفات المحلية، وشبكة للـversion.json بس. */
+   استراتيجية:
+   - الهيكل (index/app/manifest/version/app.webmanifest/sw): شبكة أولاً، والكاش بس لو الشبكة فشلت أو اتأخرت.
+   - الصوت والمؤثرات والموسيقى: كاش أولاً (عشان التشغيل يبقى سريع وأوفلاين).
+   - version.json: شبكة أولاً من غير كاش على الشبكة. */
 
-var VERSION = "1.0.0";
+var VERSION = "1.0.3";
 var CACHE = "mahal-v" + VERSION;
+var NET_TIMEOUT = 4000; // لو الشبكة ما ردّتش في 4 ثواني، نرجع للكاش
+
 var SHELL = [
   "./",
   "index.html",
   "app.js",
   "manifest.js",
-  "version.json"
+  "version.js",
+  "app.webmanifest",
+  "sw.js"
 ];
+
+var SHELL_NAMES = ["index.html", "app.js", "manifest.js", "version.js", "app.webmanifest", "sw.js"];
+
+function isShell(url) {
+  var p = url.pathname;
+  if (p.charAt(p.length - 1) === "/") return true; // مجلد = index
+  for (var i = 0; i < SHELL_NAMES.length; i++) {
+    var n = SHELL_NAMES[i];
+    if (p.length >= n.length + 1 && p.slice(-(n.length + 1)) === "/" + n) return true;
+  }
+  return false;
+}
+
+// شبكة أولاً: بنجيب من الشبكة، وبنحدّث الكاش، وبعدين نرجع للكاش لو الشبكة فشلت أو اتأخرت
+function networkFirst(req) {
+  return new Promise(function (resolve) {
+    var settled = false;
+    var timer = setTimeout(function () {
+      if (settled) return;
+      settled = true;
+      fromCache(req).then(resolve);
+    }, NET_TIMEOUT);
+
+    fetch(req.url, { cache: "no-store", credentials: "same-origin" }).then(function (res) {
+      if (res && res.status === 200 && res.type === "basic") {
+        var copy = res.clone();
+        caches.open(CACHE).then(function (c) { c.put(req, copy); }).catch(function () {});
+      }
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(res);
+    }).catch(function () {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fromCache(req).then(resolve);
+    });
+  });
+}
+
+function fromCache(req) {
+  return caches.match(req).then(function (hit) {
+    if (hit) return hit;
+    return caches.match(req.url).then(function (hit2) {
+      if (hit2) return hit2;
+      return caches.match("index.html").then(function (idx) {
+        return idx || new Response("مش متصل بالإنترنت وملف مش متخزّن.",
+          { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+      });
+    });
+  });
+}
+
+// كاش أولاً: الصوت والمؤثرات
+function cacheFirst(req) {
+  return caches.match(req).then(function (hit) {
+    if (hit) return hit;
+    return fetch(req).then(function (res) {
+      if (res && res.status === 200 && res.type === "basic") {
+        var copy = res.clone();
+        caches.open(CACHE).then(function (c) { c.put(req, copy); }).catch(function () {});
+      }
+      return res;
+    }).catch(function () {
+      return new Response("", { status: 504 });
+    });
+  });
+}
 
 self.addEventListener("install", function (e) {
   e.waitUntil(
     caches.open(CACHE).then(function (c) {
-      // لو ملف مش موجود ما نفشلش التثبيت كله
+      // بنجيب الهيكل من الشبكة وقت التثبيت (reload = من غير كاش المتصفح)
       return Promise.all(SHELL.map(function (u) {
         return c.add(new Request(u, { cache: "reload" })).catch(function () {});
       }));
@@ -48,7 +124,7 @@ self.addEventListener("fetch", function (e) {
   // version.json: شبكة أولاً، ولو فشلت ما نكسرش حاجة
   if (url.pathname.indexOf("version.json") >= 0) {
     e.respondWith(
-      fetch(req, { cache: "no-store" }).then(function (r) {
+      fetch(req.url, { cache: "no-store" }).then(function (r) {
         return r;
       }).catch(function () {
         return caches.match(req).then(function (m) {
@@ -60,20 +136,12 @@ self.addEventListener("fetch", function (e) {
     return;
   }
 
-  // الباقي: كاش أولاً، وبعدين شبكة، وبنحفظ اللي بنجيبه
-  e.respondWith(
-    caches.match(req).then(function (hit) {
-      if (hit) return hit;
-      return fetch(req).then(function (res) {
-        if (res && res.status === 200 && res.type === "basic") {
-          var copy = res.clone();
-          caches.open(CACHE).then(function (c) { c.put(req, copy); }).catch(function () {});
-        }
-        return res;
-      }).catch(function () {
-        // أوفلاين وملف مش متخزّن
-        return caches.match("index.html");
-      });
-    })
-  );
+  // الهيكل: شبكة أولاً
+  if (req.mode === "navigate" || isShell(url)) {
+    e.respondWith(networkFirst(req));
+    return;
+  }
+
+  // الباقي (صوت/مؤثرات/موسيقى): كاش أولاً
+  e.respondWith(cacheFirst(req));
 });
