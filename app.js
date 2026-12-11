@@ -1,4 +1,4 @@
-/* محل محمد — محرك اللعبة الصوتية. كله أوفلاين. */
+/* لعبة المحل — محرك اللعبة الصوتية. كله أوفلاين. */
 (function () {
 "use strict";
 var MAN = window.MANIFEST || { lines: {}, voices: {} };
@@ -730,7 +730,7 @@ function say(ids) {
 var $hdr=document.getElementById("hdr"), $scene=document.getElementById("scene"),
     $narr=document.getElementById("narration"), $choices=document.getElementById("choices"),
     $status=document.getElementById("status");
-function setScene(t){ $scene.textContent=t; $hdr.textContent=t; document.title=t+" — محل محمد"; }
+function setScene(t){ $scene.textContent=t; $hdr.textContent=t; document.title=t+" — لعبة المحل"; }
 function announce(m){ $status.textContent=""; setTimeout(function(){ $status.textContent=m; },30); }
 function repWord(v){ if(v>=75)return "عالية"; if(v>=55)return "كويسة"; if(v>=40)return "متوسطة"; if(v>=25)return "ضعيفة"; return "وحشة"; }
 var MONTHS=["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
@@ -1620,7 +1620,7 @@ function gameOver(msg){
 
 /* ===================== تشغيل ===================== */
 function gate() {
-  setScene("محل محمد");
+  setScene("لعبة المحل");
   $narr.textContent = "لعبة سوبر ماركت صوتية. كلها بالسمع.";
   $choices.innerHTML = "";
   var b = document.createElement("button");

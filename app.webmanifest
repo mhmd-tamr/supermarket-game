@@ -1,6 +1,6 @@
 {
-  "name": "محل محمد — لعبة صوتية",
-  "short_name": "محل محمد",
+  "name": "لعبة المحل — لعبة صوتية",
+  "short_name": "لعبة المحل",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
