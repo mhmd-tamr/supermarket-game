@@ -78,17 +78,21 @@ function fromCache(req) {
 }
 
 // كاش أولاً: الصوت والمؤثرات
+// ملاحظة مهمة: طلبات الميديا بتيجي بـRange فترجع 206، و206 مش ينفع يتخزّن
+// (هيبقى جزء من الملف). عشان كده بنجيب الملف كامل من غير Range ونخزّن الـ200.
 function cacheFirst(req) {
-  return caches.match(req).then(function (hit) {
+  return caches.match(req.url).then(function (hit) {
     if (hit) return hit;
-    return fetch(req).then(function (res) {
+    return fetch(req.url, { credentials: "same-origin" }).then(function (res) {
       if (res && res.status === 200 && res.type === "basic") {
         var copy = res.clone();
-        caches.open(CACHE).then(function (c) { c.put(req, copy); }).catch(function () {});
+        caches.open(CACHE).then(function (c) { c.put(req.url, copy); }).catch(function () {});
       }
       return res;
     }).catch(function () {
-      return new Response("", { status: 504 });
+      return caches.match(req.url).then(function (m) {
+        return m || new Response("", { status: 504 });
+      });
     });
   });
 }
