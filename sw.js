@@ -44,7 +44,12 @@ function networkFirst(req) {
     fetch(req.url, { cache: "no-store", credentials: "same-origin" }).then(function (res) {
       if (res && res.status === 200 && res.type === "basic") {
         var copy = res.clone();
-        caches.open(CACHE).then(function (c) { c.put(req, copy); }).catch(function () {});
+        // لو ده تنقّل لصفحة، بنحدّث كمان مفتاح index.html اللي بنستخدمه وقت الأوفلاين
+        var asIndex = req.mode === "navigate" ? res.clone() : null;
+        caches.open(CACHE).then(function (c) {
+          c.put(req, copy).catch(function () {});
+          if (asIndex) c.put(new Request("index.html"), asIndex).catch(function () {});
+        }).catch(function () {});
       }
       if (settled) return;
       settled = true;
