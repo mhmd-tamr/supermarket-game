@@ -23,12 +23,12 @@ function getAudio(id) {
   });
   return audioCache[id];
 }
-var S = null;
+var S = newState();
 function newState() {
   return { country:"eg", name:"", nameSlug:"", gender:"m", temper:"hadi", age:25, energy:95,
     birth:{m:0,d:0}, cal:{y:2026,m:9,d:1}, day:1,
     money:200, rep:50, fam:55, priceMemory:{}, flags:{},
-    chargedOver:false, confronted:"", invest:0, log:[], dayLog:[] };
+    chargedOver:false, confronted:"", invest:0, log:[], dayLog:[], started:false };
 }
 var rate = 1.0, lastSound = null, curQueue = [], stopFlag = false;
 var TEST = /[?&]test=1/.test(location.search);
@@ -609,7 +609,7 @@ function settingsScene() {
           b.type = "button";
           b.textContent = (i + 1) + ". " + it.l;
           b.setAttribute("aria-label", "اختيار " + (i + 1) + ": " + it.a + ". القيمة الحالية " + it.l);
-          b.addEventListener("click", function () { adjust(it.k); paint(); });
+          b.addEventListener("click", function () { adjust(it.k); });
           $choices.appendChild(b);
         });
         var vb = document.createElement("button");
@@ -637,6 +637,7 @@ function settingsScene() {
         b1.setAttribute("aria-label", "صوت الشارع والمحل، دلوقتي " + (SET.amb ? "شغال" : "مقفول"));
         b1.addEventListener("click", function () {
           SET.amb = !SET.amb; saveSettings();
+          announce("صوت المكان: " + (SET.amb ? "شغال" : "مقفول"));
           say([SET.amb ? "set_on" : "set_off", "set_saved"]);
           $choices.innerHTML = ""; paint2();
         });
@@ -650,6 +651,7 @@ function settingsScene() {
           var i = opts.indexOf(SET.speed);
           SET.speed = opts[(i + 1) % opts.length];
           saveSettings(); applySettings();
+          announce("سرعة الكلام: " + (LBL[SET.speed] || "عادي"));
           say(["set_speed", SET.speed === 0.85 ? "set_slow" : (SET.speed === 1.15 ? "set_fast" : "set_normal"), "set_saved"]);
           $choices.innerHTML = ""; paint2();
         });
@@ -665,11 +667,20 @@ function settingsScene() {
         var steps = [0, 0.25, 0.5, 0.85, 1.0];
         var i = 0, best = 1e9;
         steps.forEach(function (v, idx) { if (Math.abs(v - SET[k]) < best) { best = Math.abs(v - SET[k]); i = idx; } });
-        i = (i + 1) % steps.length;
-        SET[k] = steps[i];
-        saveSettings();
+        // ينزل درجة درجة، ويرجع لأعلى لما يوصل لصفر
+        i = (i - 1 + steps.length) % steps.length;
+        var newV = steps[i], oldV = SET[k];
         var label = k === "voice" ? "set_voice" : (k === "sfx" ? "set_sfx" : "set_music");
-        var val = SET[k] <= 0.01 ? "set_off" : (SET[k] >= 0.95 ? "set_more" : (SET[k] <= 0.4 ? "set_less" : "set_on"));
+        var val = newV <= 0.01 ? "set_off" : (newV >= 0.95 ? "set_more" : (newV <= 0.4 ? "set_less" : "set_on"));
+        var nameAr = k === "voice" ? "صوت الكلام" : (k === "sfx" ? "المؤثرات" : "الموسيقى");
+        announce(nameAr + ": " + (newV <= 0.01 ? "مقفول" : Math.round(newV * 100) + "%"));
+        if (k === "voice" && newV <= 0.01) {
+          // التأكيد لازم يتسمع: بنقوله بصوت مسموع، وبعد ما يخلص بنقفل
+          SET[k] = Math.max(oldV, 0.85);
+          say([label, val]).then(function () { SET[k] = 0; saveSettings(); paint(); });
+          return;
+        }
+        SET[k] = newV; saveSettings(); paint();
         say([label, val]);
       }
       paint();
@@ -756,7 +767,7 @@ function speak(id) {
   if (window.__ids) { window.__ids.push(id); if (window.__uniq) window.__uniq[id] = 1; }
   if (!txt) { if (window.__missing) window.__missing.push(id); return Promise.resolve(); }
   lastSound = { type: "line", id: id };
-  S.log.push(id); if (S.log.length > 12) S.log.shift();
+  if (S && S.log) { S.log.push(id); if (S.log.length > 12) S.log.shift(); }
   return playSlot(id, false).then(function (ok) {
     if (window.__lat) window.__lat.push([id, Date.now()-T0, ok?1:0]);
     if (ok) return;
@@ -892,12 +903,11 @@ document.getElementById("b-step").addEventListener("click",function(){
   stopFlag=true; setTimeout(function(){ stopFlag=false; say(curQueue); },60);
 });
 document.getElementById("b-settings").addEventListener("click",function(){
-  if(!S) return;
   settingsScene();
 });
 document.getElementById("b-log").addEventListener("click",toggleLog);
 document.getElementById("b-notebook").addEventListener("click",function(){
-  if(!S) return;
+  if(!S || !S.started) return;
   openNotebook();
 });
 document.getElementById("b-rate").addEventListener("click",function(){
@@ -917,7 +927,7 @@ document.addEventListener("keydown",function(e){
 window.__S = function(){ return S; };
 window.__boot = boot;
 function boot(){
-  S=newState(); updMeters(); applySettings();
+  S=newState(); S.started=true; updMeters(); applySettings();
   // لو النسخة اتغيرت من آخر مرة اللعبة اتفتحت، نقولها مرة واحدة
   var changed = versionChanged();
   if (!changed) return runIntro();
@@ -1695,6 +1705,7 @@ function gameOver(msg){
 /* ===================== تشغيل ===================== */
 function gate() {
   setScene("سوبر ماركت بالصوت");
+  if (!TEST) { try { preloadAll(); } catch (e) {} }
   $narr.textContent = "لعبة سوبر ماركت صوتية. كلها بالسمع.";
   $choices.innerHTML = "";
   var b = document.createElement("button");
