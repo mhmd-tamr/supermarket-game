@@ -13,6 +13,7 @@ var AUDIO_EXT = [".mp3", ".wav", ".ogg", ".m4a"];
 var SFX_DIR = "sfx/";
 var SFX = {
   bell:           { f: "bell.mp3",           g: 1.00, d: "جرس باب المحل" },
+  door_flat:      { f: "door_flat.mp3",      g: 0.90, d: "جرس باب الشقة" },
   bag:            { f: "bag.mp3",            g: 0.90, d: "شنطة بلاستيك" },
   drawer:         { f: "drawer.mp3",         g: 0.95, d: "درج الكاشير" },
   coin:           { f: "coin.mp3",           g: 0.85, d: "عملات في الدرج" },
@@ -2356,7 +2357,12 @@ function morningBeats() {
     })
     .then(function () { return sfxRun(["bed_creak", "steps_tile"], 800); })
     .then(function () { return sfxRun(["water", "kitchen_cook", "wardrobe", "fragrance"], 900); })
-    .then(function () { return narr([["mn_03"],["mn_mom_cook"],["mn_05"]], "كمّل", false, 4); })
+    .then(function () {
+      var p = [["mn_03"]];
+      if (houseWho() === "mother") p.push(["mn_mom_cook"]);   // أمه في المطبخ بس لو فعلاً موجودة
+      p.push(["mn_05"]);
+      return narr(p, "كمّل", false, 4);
+    })
     .then(function () {
       var cold = (S.flags.weather === "cold" || S.flags.weather === "rain");
       var opts = [
@@ -2375,17 +2381,22 @@ function morningBeats() {
         { l: "مش مهم", v: "skip", say: "bt_comb_no", do: function () {} }
       ]);
     })
-    .then(function () { return narr([["mn_06"],["mn_08"]], "كمّل", false, 4); })
     .then(function () {
-      return beat("bt_salam_q", [
-        { l: "أبوك", v: "dad", say: "bt_salam_dad", do: function () { addFam(3); } },
-        { l: "أمك", v: "mom", say: "bt_salam_mom", do: function () {
-            addFam(3); addEnergy(1);
-            // حاجة على النار: بتسمعها وإنت بتسلّم، وبعد شوية بتسكت
-            amb("kitchen_cook_loop");
-            setTimeout(function () { ambStop("kitchen_cook_loop"); }, 9000);
-          } }
-      ]);
+      // نفس إجابة houseWho: اللي بيعيش لوحده مابيلاقيش حد في الصالة ولا في المطبخ
+      var who = houseWho();
+      var p = who === "father" ? [["mn_06"]] : (who === "mother" ? [["mn_08"]] : []);
+      if (!p.length) return Promise.resolve();
+      if (who === "mother") amb("kitchen_cook_loop");   // النار شغالة حتى لو ماسلمش عليها
+      return narr(p, "كمّل", false, 4);
+    })
+    .then(function () {
+      var who = houseWho();
+      if (who === "self" || who === "spouse") return Promise.resolve();   // مفيش حد يسلم عليه
+      var opts = [];
+      if (who === "father") opts.push({ l: "أبوك", v: "dad", say: "bt_salam_dad", do: function () { addFam(3); } });
+      if (who === "mother") opts.push({ l: "أمك", v: "mom", say: "bt_salam_mom", do: function () { addFam(3); addEnergy(1); } });
+      if (!opts.length) return Promise.resolve();
+      return beat("bt_salam_q", opts);
     })
     .then(function () { return sfx("steps_wood"); })
     .then(function () { return ambStop("kitchen_cook_loop"); })
@@ -2479,9 +2490,8 @@ function customerSayed(){
   setScene("عمو سيد");
   curQueue=["c1_01"];
   var sp = fairPrice("sayed");
-  return narr([["c1_01"]])
-    .then(function(){ return sfx("bell"); })
-    .then(function(){ return narr([[addrKey("sayed")],["in_sayed_1"],["sy_month_01"],["sy_month_02"],["c1_03"],
+  return sfx("bell")
+    .then(function(){ return narr([["c1_01"],[addrKey("sayed")],["in_sayed_1"],["sy_month_01"],["sy_month_02"],["c1_03"],
                                    priceIds("pr_say", sp),
                                    ["in_sayed_2"],["sy_month_03"],["pr_bag_done"],["c1_07"]]); })
     .then(function(){ return sfx("bag"); })
@@ -2746,12 +2756,17 @@ function endOfDayOne(){
 }
 
 /* ===================== ٦. البيت والعيلة ===================== */
-function whoAsks(){
+function __houseWho(){
   var c=ageCat();
   if(c==="young") return S.gender==="m" ? "father" : "mother";
   if(c==="mid") return "spouse";
   return "self";
 }
+/* مين في البيت النهاردة؟ ده السؤال الوحيد، وكل حاجة بتتكلم عن البيت بتسأله.
+   father / mother = أهله، spouse = شريكه، self = قاعد لوحده.
+   أي سطر بيسمّي حد في البيت لازم يعدّي من هنا الأول. */
+function houseWho() { return __houseWho(); }
+function houseAlone() { return houseWho() === "self"; }
 /* سطر الحقيقة: لو فيه اسم كريم، مايتقالش غير لو كريم كان في اليوم */
 function truthId() {
   var id = "hr_truth_" + TCODE[S.temper];
@@ -2768,18 +2783,20 @@ function homeScene(){
   var bad = S.flags.reprimand || S.flags.cheatCaught;
   if (bad) {
     music("sad");
-    return narr([["h_01","h_02"]]).then(function(){ return reprimandScene(); });
+    return narr(S.car ? [["h_02"]] : [["h_01","h_02"]]).then(function(){ return reprimandScene(); });
   }
   var warm = S.fam>=45;
   curQueue=["h_01","h_02"];
-  return narr([["h_01"],["h_02"],[warm?"h_03":"h_04"]])
+  // بالعربية؟ car_home قال إنه رجع بيها، فمفيش «قفلت المحل ومشيت لحد البيت» تاني
+  var walk = S.car ? [] : [["h_01"]];
+  return narr(walk.concat([["h_02"],[warm?"h_03":"h_04"]]))
     .then(function(){ return sfx(warm?"home_warm":"home_cold"); })
     .then(function(){ return homeDialog(); });
 }
 function reprimandScene(){
   music("sad");
   musicBit("mx_sad");
-  var who = whoAsks();
+  var who = houseWho();
   var loss = S.flags.reprimand && !S.flags.cheatCaught;
   var line = who==="father" ? (S.gender==="m"?"sc_father":"sc_father_f")
            : who==="mother" ? (S.gender==="m"?"sc_mother":"sc_mother_f")
@@ -2810,7 +2827,7 @@ function reprimandScene(){
 }
 
 function homeDialog(){
-  var who=whoAsks();
+  var who=houseWho();
   if(who==="self"){
     curQueue=["hf_self"];
     narr([["hf_self"]]).then(function(){ return choose([
@@ -2886,13 +2903,19 @@ function nightScene(){
   curQueue=["night_01"];
   var rentP = rentEndOfDay();
   // الليل كله رجع زي ما كان، تلات مراحل، وكل جولة لحد خمس سطور
-  return rentP.then(function(){ return sfx("door_open"); })
-    .then(function(){ return narr([["night_01","night_02","night_03"],
-                                  ["ev_01","ev_02","ev_03","ev_04"]], "كمّل", true, 4); })
-    .then(function(){ return sfx("door_close"); })
-    .then(function(){ return sfx("bell"); })
+  // البيت اتوصّل في homeScene: مفيش رجوع تاني في نفس الليلة، والباب مابيتفتحش مرتين.
+  // جرس الشقة ليه صوته هو (door_flat)، ومش بيضرب غير لو فيه حد في البيت يفتح.
+  return rentP
+    .then(function(){ return narr([["night_01","night_02","night_03"]], "كمّل", true, 4); })
     .then(function(){ return sfx("chair"); })
-    .then(function(){ return narr([["ev_05","ev_06"],["ev_07","ev_08"],["ev_09","ev_10"]], "كمّل", true, 4); })
+    .then(function(){
+      if (houseAlone()) return Promise.resolve();   // مفيش حد يفتح، فمفيش جرس
+      return sfx("door_flat");
+    })
+    .then(function(){
+      var first = houseAlone() ? ["ev_06"] : ["ev_05","ev_06"];
+      return narr([first,["ev_07","ev_08"],["ev_09","ev_10"]], "كمّل", true, 4);
+    })
     .then(function(){ return sfx("slippers"); })
     .then(function(){ return sfx("steps"); })
     .then(function(){ return sfx("room_open"); })
@@ -2922,11 +2945,14 @@ function dayTwo(){
   return say(curQueue)
     .then(function(){
       setScene("اليوم التاني");
+      // الجرس أول ما الضابط يدخل، قبل أي كلمة منه. كان بيتضرب بعد ما يتكلم.
+      return sfx("bell");
+    })
+    .then(function(){
       return narr([["d2_01"],["d2_02"],["d2_03"],["d2_04"],["d2_05"],["d2_06"],[addrKey("officer")],["d2_07"],["d2_08"],["nt_invest"]]);
     })
     .then(function(){ return amb("amb_shop"); })
     .then(function(){ return sfx("intuition"); })
-    .then(function(){ return sfx("bell"); })
     .then(questionOne);
 }
 function questionOne(){
@@ -3752,8 +3778,13 @@ function enterDay(fromResume){
         return say(["lp_birthday","bd_01", S.age<=25?"bd_young":(S.age<=40?"bd_mid":"bd_old")]);
       }
     })
-    .then(function(){ return say(["lp_02","lp_04"]); })
-    .then(function(){ return runUnits(drawUnits()); })
+    .then(function(){
+      // lp_04 بيقول «في زبون داخل»: مايتقالش في يوم مفيش فيه حد بيدفع
+      var units = drawUnits();
+      var paying = units.some(function (u) { return !!PAYING[u.id]; });
+      return say(paying ? ["lp_02","lp_04"] : ["lp_02"]).then(function () { return units; });
+    })
+    .then(function(units){ return runUnits(units); })
     .then(function(){ return carryLines(); })
     .then(function(){ return shopBeat(); })
     .then(smallWin)                                   // المكسب الصغير والمحل لسه مفتوح
@@ -3787,10 +3818,13 @@ function enterDay(fromResume){
     .then(function(){ return sfx("door_open"); })
     .then(function(){ return say(["lp_fam_ask"]); })
     .then(function(){
-      return beat("bt_home_q", [
-        { l: "اللي قاعد", v: "live", say: "bt_home_live", do: function(){ addFam(3); } },
-        { l: "اللي في المطبخ", v: "kitchen", say: "bt_home_kitchen", do: function(){ addFam(2); addEnergy(1); } }
-      ]);
+      // اللي في البيت هو اللي houseWho بيقوله: مفيش «اللي قاعد» ولا «اللي في المطبخ»
+      // لحد بيعيش لوحده، ولا مطبخ فيه أم وهو عايش مع شريكه.
+      var who = houseWho();
+      if (who === "self" || who === "spouse") return Promise.resolve();
+      var opts = [{ l: "اللي قاعد", v: "live", say: "bt_home_live", do: function(){ addFam(3); } }];
+      if (who === "mother") opts.push({ l: "اللي في المطبخ", v: "kitchen", say: "bt_home_kitchen", do: function(){ addFam(2); addEnergy(1); } });
+      return beat("bt_home_q", opts);
     })
     .then(function(){ return loopHome(); })
     .then(function(){ return say(["lp_bills"]); })
@@ -3817,7 +3851,7 @@ function enterDay(fromResume){
 }
 
 function loopHome(){
-  var who=whoAsks();
+  var who=houseWho();
   var ask = who==="self" ? "hf_self"
     : who==="father" ? (S.gender==="m"?"hf_father":"hf_father_f")
     : who==="mother" ? (S.gender==="m"?"hf_mother":"hf_mother_f")
