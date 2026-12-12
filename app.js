@@ -433,6 +433,13 @@ function swRegister() {
   if (location.protocol === "file:") return;
   navigator.serviceWorker.register("sw.js").then(function (reg) {
     UPD.reg = reg;
+    askPersist();
+    navigator.serviceWorker.ready.then(function () {
+      setTimeout(function () { ensureOffline(); }, 2000);
+    });
+    navigator.serviceWorker.addEventListener("controllerchange", function () {
+      setTimeout(function () { ensureOffline(); }, 1000);
+    });
   }).catch(function () {});
 }
 
@@ -499,6 +506,64 @@ function applyUpdate() {
       sw.postMessage({ type: "precache", version: UPD.latest || "", files: "files.json" });
     });
   });
+}
+
+/* ===================== التشغيل من غير نت =====================
+   الكاش بتاع اللعبة ٤٦ ميجا، والتخزين العادي في المتصفح «أحسن جهد»:
+   ممكن يتمسح لو الموبايل زنق. بنطلب من المتصفح يثبّته ونسجّل النتيجة. */
+var PERSIST_KEY = "mahal_persisted";
+function askPersist() {
+  try {
+    if (!navigator.storage || !navigator.storage.persist) return;
+    navigator.storage.persist().then(function (granted) {
+      window.__persisted = !!granted;
+      try { localStorage.setItem(PERSIST_KEY, granted ? "1" : "0"); } catch (e) {}
+    }).catch(function () { window.__persisted = false; });
+  } catch (e) {}
+}
+
+/* تنزيل الأصوات كلها أول مرة: بعدها اللعبة بتشتغل من غير نت.
+   الرسالة اسمها «precache» في الصفحة وفي الـworker، والردود «precache-*». */
+var OFFLINE_KEY = "mahal_offline_v";
+var OFFLINE_RUNNING = false;
+function ensureOffline() {
+  if (TEST) return Promise.resolve(false);
+  if (!navigator.onLine) return Promise.resolve(false);
+  if (!("serviceWorker" in navigator)) return Promise.resolve(false);
+  if (OFFLINE_RUNNING) return Promise.resolve(false);
+  var already = "";
+  try { already = localStorage.getItem(OFFLINE_KEY) || ""; } catch (e) {}
+  if (already === window.APP_VERSION) return Promise.resolve(false);
+  return navigator.serviceWorker.ready.then(function () {
+    var sw = navigator.serviceWorker.controller;
+    if (!sw) return false;
+    OFFLINE_RUNNING = true;
+    return new Promise(function (resolve) {
+      var started = false, finished = false;
+      function fin(ok) {
+        if (finished) return;
+        finished = true;
+        OFFLINE_RUNNING = false;
+        try { navigator.serviceWorker.removeEventListener("message", onMsg); } catch (e) {}
+        if (ok) { try { localStorage.setItem(OFFLINE_KEY, window.APP_VERSION); } catch (e) {} }
+        resolve(ok);
+      }
+      function onMsg(e) {
+        var d = e.data || {};
+        if (d.type === "precache-start") {
+          started = true;
+          if (d.count > 0 && lineHasAudio("dl_start")) say(["dl_start"]);
+        } else if (d.type === "precache-done") {
+          if (started && !d.skipped && lineHasAudio("dl_done")) say(["dl_done"]);
+          fin(true);
+        } else if (d.type === "precache-fail") {
+          fin(false);
+        }
+      }
+      try { navigator.serviceWorker.addEventListener("message", onMsg); } catch (e) {}
+      sw.postMessage({ type: "precache", version: window.APP_VERSION, files: "files.json" });
+    });
+  }).catch(function () { return false; });
 }
 
 /* إشعار أول مرة بس: الراوي بيتقفل من الإعدادات. بيتقال مرة واحدة في العمر */

@@ -5,7 +5,7 @@
    - الصوت والمؤثرات والموسيقى: كاش أولاً (عشان التشغيل يبقى سريع وأوفلاين).
    - version.json: شبكة أولاً من غير كاش على الشبكة. */
 
-var VERSION = "1.29.9";
+var VERSION = "1.30.0";
 var CACHE = "mahal-v" + VERSION;
 var NET_TIMEOUT = 4000; // لو الشبكة ما ردّتش في 4 ثواني، نرجع للكاش
 
@@ -164,14 +164,15 @@ self.addEventListener("fetch", function (e) {
   // الباقي (صوت/مؤثرات/موسيقى): كاش أولاً
   e.respondWith(cacheFirst(req));
 });
-
-/* ===================== تحديث بالعدّ =====================
-   الصفحة بتبعت {type:"prefetch"} والـworker بيحمّل كل ملفات النسخة الجديدة
-   ويبعت النسبة (1..100) على أساس البايتات، وبعدها {type:"prefetch-done"}.
-   القايمة بتيجي من files.json اللي بيتولد مع كل نشر. */
+/* ===================== تنزيل الأصوات كلها =====================
+   الصفحة بتبعت {type:"precache"} والـworker بيحمّل كل ملفات النسخة
+   اللي في files.json، وبيتخطى اللي متخزّن خلاص، وبيبعت النسبة (1..100)
+   على أساس البايتات، وبعدها {type:"precache-done"}.
+   نفس الاسم في الصفحة وفي الـworker: قبل كده الصفحة كانت بتقول
+   «precache» والـworker بيسمع «prefetch»، فالتنزيل ما اشتغلش ولا مرة. */
 self.addEventListener("message", function (e) {
   var d = e.data || {};
-  if (d.type !== "prefetch") return;
+  if (d.type !== "precache" && d.type !== "prefetch") return;
   function reply(msg) {
     return self.clients.matchAll({ includeUncontrolled: true, type: "window" }).then(function (cs) {
       cs.forEach(function (c) { try { c.postMessage(msg); } catch (err) {} });
@@ -190,16 +191,25 @@ self.addEventListener("message", function (e) {
           if (p === "sw.js") return false;
           return /\.(mp3|js|json|html|webmanifest|png)$/.test(p);
         });
-        var total = files.reduce(function (a, f) { return a + (f.n || 0); }, 0);
+        var c = await caches.open(CACHE);
+        var missing = [];
+        for (var k = 0; k < files.length; k++) {
+          var hit = await c.match(files[k].p);
+          if (!hit) missing.push(files[k]);
+        }
+        var total = missing.reduce(function (a, f) { return a + (f.n || 0); }, 0);
+        await reply({ type: "precache-start", count: missing.length, total: total, version: j.version || VERSION });
+        if (!missing.length) {
+          await reply({ type: "precache-done", pct: 100, skipped: true });
+          return;
+        }
         var done = 0, last = -1;
-        await reply({ type: "prefetch-start", count: files.length, total: total, version: j.version || VERSION });
-        for (var i = 0; i < files.length; i++) {
-          var f = files[i];
+        for (var i = 0; i < missing.length; i++) {
+          var f = missing[i];
           try {
             var r = await fetch(f.p, { cache: "reload" });
             if (r && r.ok && r.status === 200) {
               var copy = r.clone();
-              var c = await caches.open(CACHE);
               await c.put(new Request(f.p), copy);
               var buf = await r.arrayBuffer();
               done += buf.byteLength || f.n || 0;
@@ -209,12 +219,12 @@ self.addEventListener("message", function (e) {
           } catch (err) {
             done += f.n || 0;
           }
-          var pct = total ? Math.floor((done * 100) / total) : 0;
-          if (pct !== last) { last = pct; await reply({ type: "prefetch-progress", pct: pct }); }
+          var pct = total ? Math.floor((done * 100) / total) : 100;
+          if (pct !== last) { last = pct; await reply({ type: "precache-progress", pct: pct }); }
         }
-        await reply({ type: "prefetch-done", pct: 100 });
+        await reply({ type: "precache-done", pct: 100 });
       } catch (err) {
-        await reply({ type: "prefetch-error", message: String((err && err.message) || err) });
+        await reply({ type: "precache-fail", message: String((err && err.message) || err) });
       }
     })();
   })());
