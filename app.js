@@ -541,9 +541,6 @@ function digitsSay(v) {
 }
 /* الرقم بيتقال من مقاطعه، ولو أي مقطع ناقص بيتقال بالأرقام: الرقم مايطلعش غلط أبداً */
 function moneyWords(v) {
-  // فوق ٩٩٩ المقاطع مش دقيقة (٢٥٠٠ كانت بتتقال «ألف»)، فبنقول الأرقام واحد واحد زي resumeDay
-  v = Math.max(0, Math.round(Number(v) || 0));
-  if (v >= 1000) return digitsSay(v);
   var out = moneyWordsFull(v);
   for (var i = 0; i < out.length; i++) {
     if (!lineHasAudio(out[i])) return digitsSay(v);
@@ -560,8 +557,32 @@ function moneyWordsFull(v) {
     if (u) out.push("num_u" + u);
     return out;
   }
+  /* الآلاف: num_k1..num_k9 (ألف، ألفين، تلات آلاف...)، والباقي بيبدأ بـ«و» (num_wh للماية) */
+  if (v >= 1000) {
+    if (v >= 10000) return digitsSay(v);          // فوق ٩٩٩٩ مفيش مقاطع
+    var k = Math.floor(v / 1000), rem = v % 1000;
+    var outK = ["num_k" + k];
+    if (rem >= 100) {
+      var kh = Math.floor(rem / 100), kr = rem % 100;
+      outK.push("num_wh" + kh);
+      if (kr >= 10) {
+        var kt = Math.floor(kr / 10) * 10, ku = kr % 10;
+        outK.push("num_w" + kt);
+        if (ku) outK.push("num_u" + ku);
+      } else if (kr > 0) {
+        outK.push("num_u" + kr);
+      }
+    } else if (rem >= 10) {
+      var kt2 = Math.floor(rem / 10) * 10, ku2 = rem % 10;
+      outK.push("num_w" + kt2);
+      if (ku2) outK.push("num_u" + ku2);
+    } else if (rem > 0) {
+      outK.push("num_u" + rem);
+    }
+    return outK;
+  }
   var h = Math.floor(v / 100), rest = v - h * 100;
-  var out2 = [h >= 10 ? "num_h10" : "num_h" + h];
+  var out2 = ["num_h" + h];
   if (rest >= 10) {
     var t2 = Math.floor(rest / 10) * 10, u2 = rest % 10;
     out2.push("num_w" + t2);
