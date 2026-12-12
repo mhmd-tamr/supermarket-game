@@ -677,6 +677,9 @@ function priceSay(leadId, amount) {
 var PRICES_URL = "prices.json";
 var PRICE_KEYS = { applied: "mahal_prices_applied", ignored: "mahal_prices_ignored" };
 var PRICES_CHECKED = false;
+/* ?prices=test — إشعار وهمي للتجربة، ومش بيكتب أي حاجة في التخزين الحقيقي */
+var PRICES_TEST = /[?&]prices=test/.test(location.search);
+var PRICES_FAKE = { date: "2099-01-01", items: { milk: 60, bread_baladi: 3 }, changelog: [] };
 var ITEM_NAME = {
   bread_baladi: "it_bread", bread_fino: "it_bread", milk: "it_milk",
   cheese_white: "it_cheese", tomato: "it_tomato", tea_40: "it_tea"
@@ -685,6 +688,7 @@ function priceStore(k) { try { return localStorage.getItem(k) || ""; } catch (e)
 function priceStoreSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 
 function fetchPrices() {
+  if (PRICES_TEST) return Promise.resolve(PRICES_FAKE);
   if (TEST) return Promise.resolve(null);
   return new Promise(function (res) {
     var done = false;
@@ -715,6 +719,9 @@ function priceDiff(items) {
 }
 function priceNotice(j) {
   if (!j) return null;
+  if (PRICES_TEST) {
+    return { date: j.date, items: j.items, changed: priceDiff(j.items), log: [] };
+  }
   if (j.date === ECON_DATE) return null;
   if (priceStore(PRICE_KEYS.applied) === j.date) return null;
   if (priceStore(PRICE_KEYS.ignored) === j.date) return null;
@@ -763,11 +770,11 @@ function showPriceNotice(n) {
   }).then(function (v) {
     if (v === "now") {
       applyPrices(n);
-      priceStoreSet(PRICE_KEYS.applied, n.date);
+      if (!PRICES_TEST) priceStoreSet(PRICE_KEYS.applied, n.date);
       return say(["upd_apply"]);
     }
     if (v === "ignore") {
-      priceStoreSet(PRICE_KEYS.ignored, n.date);
+      if (!PRICES_TEST) priceStoreSet(PRICE_KEYS.ignored, n.date);
       return say(["upd_ignore"]);
     }
     return say(["upd_later"]);
@@ -1693,7 +1700,7 @@ function endOfDayOne(){
       if(S.confronted==="apol") return say(["e1_chg_fair"]);
       if(S.confronted==="lie") return say(["e1_chg_lie"]);
       if(S.confronted==="ignore") return say(["e1_chg_ign"]);
-      return say(["e1_chg_over"]);
+      return say(["e1_chg_over2"]);
     })
     .then(smallWin)
     .then(function(){ return sfx("shutter"); })
