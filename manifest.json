@@ -1083,7 +1083,9 @@
   "num_wh7",
   "num_wh8",
   "num_wh9",
-  "num_k1"
+  "num_k1",
+  "dl_start",
+  "dl_done"
  ],
  "lines": {
   "a_01": {
