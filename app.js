@@ -1912,7 +1912,8 @@ function dayOne(){
     .then(weatherScene)
     .then(absenceCheck)
     .then(hiringScene)
-    .then(supplierScene);
+    .then(function(){ return runUnits([supplierScene, customerSayed, customerHuda, customerKarim]); })
+    .then(function(){ return endOfDayOne(); });
 }
 function supplierScene(){
   setScene("الطلبية");
@@ -1927,8 +1928,7 @@ function supplierScene(){
       ]);
     })
     .then(supplierResult)
-    .then(function(){ return say(["d1_08"]); })
-    .then(customerSayed);
+    .then(function(){ return say(["d1_08"]); });
 }
 function supplierResult(v){
   S.flags.supplierChoice = v;
@@ -1988,8 +1988,8 @@ function sayedTea(){
     return say(["sd_tea_gift"]);
   }).then(function(){
     S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
-    if (S.flags.emp) return narr([["emp_day_help"]]).then(customerHuda);
-    return customerHuda();
+    if (S.flags.emp) return narr([["emp_day_help"]]);
+    return null;
   });
 }
 function customerHuda(){
@@ -2060,7 +2060,7 @@ function hudaCheese(){
     return narr([["hd_ret_refund"],["in_cheese_1"]]);
   }).then(function(){
     S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
-    return customerKarim();
+    return null;
   });
 }
 function customerKarim(){
@@ -2117,9 +2117,7 @@ function karimPromise(){
   }).then(function(v){
     if (v === "yes") { S.flags.promise = 1; S.rep += 4; S.rep=Math.max(0,Math.min(100,S.rep)); updMeters(); return say(["kr_prom_yes"]); }
     return say(["kr_prom_no"]);
-  }).then(function(){
-    return endOfDayOne();
-  });
+  }).then(function(){ return null; });
 }
 
 /* ===================== ٥. تقرير اليوم ===================== */
@@ -2426,50 +2424,353 @@ function loopDay(){
   return enterDay(false);
 }
 /* فتح اليوم: من هنا بيبدأ اليوم، ومن هنا بيكمّل الحفظ */
-function enterDay(fromResume){
-  updMeters();
-  saveGame();
-  music(S.rep >= 55 ? "warm" : (S.rep >= 35 ? "calm" : "sad"));
-  // اللي على الدفتر بيرجع أول الصبح، قبل أي حاجة
-  var pre = Promise.resolve();
-  if (S.flags && S.flags.tab > 0) {
-    var owed = S.flags.tab;
-    pre = narr([["tab_back"],["tab_inner"]]).then(function(){
-      S.money += owed; S.flags.tab = 0; S.rep += 4;
-      S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
-    });
-  }
-  curQueue=[dayCounter(S.day)];
-  return pre.then(function(){ return (fromResume ? Promise.resolve() : say(curQueue)); })
-    .then(morningScene)
-    .then(function(){ setScene("يوم "+S.day); curQueue=["lp_01"]; return amb("fridge"); })
-    .then(function(){ return amb("amb_shop"); })
-    .then(function(){
-      var w = weatherOf(S.day);
-      S.flags.weather = w;
-      var wid = w==="rain" ? "wx_rain" : (w==="heat" ? "wx_heat" : "wx_clear");
-      var m=S.cal.m, sea=null;
-      if(m===9) sea="sea_school";
-      else if(m===6||m===7||m===8) sea="sea_summer";
-      var parts=[["lp_01"],[wid]];
-      if(sea) parts.push([sea+"_01"],[sea+"_02"]);
-      if(w==="rain") return amb("rain").then(function(){ return narr(parts, "كمّل", false, 4); });
-      return narr(parts, "كمّل", false, 4);
-    })
-    .then(function(){
-      return beat("bt_shelf_q", [
-        { l: "الرف اللي قدام", v: "front", say: "bt_shelf_front", do: function(){ addRep(2); } },
-        { l: "المخزن", v: "back", say: "bt_shelf_back", do: function(){ addMoney(5); } }
+/* ===================== بركة اليوم =====================
+   اليوم مش مسار. بنسحب من البركة، ومفيش نفس وش مرتين ورا بعض،
+   ومفيش نفس توليفة في آخر سبع أيام.
+   ===================================================== */
+
+/* ---------- شادي: الولد اللي حاول يسرق ---------- */
+function unitBoy(){
+  var f = poolFlags();
+  setScene("شادي");
+  return narr([["boy_in"],["in_boy_1"],["boy_caught"]]).then(function(){
+    return choose([
+      {label:"أسامحه وأسيبها تعدي", value:"let", say:"ch_55"},
+      {label:"أنده على أبوه", value:"dad", say:"ch_56"},
+      {label:"أوديه القسم", value:"police", say:"ch_57"}
+    ]);
+  }).then(function(v){
+    f.boySeen = 1;
+    if (v === "let") { S.rep += 3; f.rtBoy = 1; return say(["boy_let"]); }
+    if (v === "dad") { S.rep += 4; S.money += 10; return say(["boy_dad"]); }
+    S.rep += 6; S.fam -= 3; return say(["boy_police"]);
+  }).then(function(){
+    S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
+    return say(["in_boy_2"]);
+  });
+}
+
+/* ---------- أم فتحي: الست اللي بتفاصل ---------- */
+function unitOldw(){
+  var f = poolFlags();
+  setScene("أم فتحي");
+  return narr([["ow_in"],["ow_ask"],["in_ow_1"]]).then(function(){
+    return choose([
+      {label:"أثبت على السعر", value:"hold", say:"ch_58"},
+      {label:"أنزّل لها شوية", value:"drop", say:"ch_59"},
+      {label:"أديلها زيادة", value:"extra", say:"ch_60"}
+    ]);
+  }).then(function(v){
+    if (v === "hold") { S.rep += 2; f.rtOw = 1; return narr([["ow_hold"],["in_ow_2"]]); }
+    if (v === "drop") { S.money += 4; S.rep -= 1; return say(["ow_drop"]); }
+    S.money -= 5; S.rep += 2; return say(["ow_extra"]);
+  }).then(function(){
+    S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
+    return null;
+  });
+}
+
+/* ---------- أستاذة منى: طلبية المدرسة ---------- */
+function unitTeach(){
+  var f = poolFlags();
+  setScene("أستاذة منى");
+  return narr([["te_in"],["te_ask"],["in_te_1"]]).then(function(){
+    return choose([
+      {label:"أعمل لها سعر جملة", value:"whole", say:"ch_61"},
+      {label:"أطلب السعر العادي", value:"normal", say:"ch_62"},
+      {label:"أقولها مش هقدر", value:"no", say:"ch_63"}
+    ]);
+  }).then(function(v){
+    if (v === "whole") { S.money += 120; S.rep += 8; f.rtTe = 1; return say(["te_wholesale"]); }
+    if (v === "normal") { S.money += 180; S.rep -= 2; return say(["te_normal"]); }
+    S.rep -= 4; return say(["te_no"]);
+  }).then(function(){
+    S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
+    return null;
+  });
+}
+
+/* ---------- الضابط سامي: تفتيش ---------- */
+function unitOfficer(){
+  setScene("تفتيش");
+  return narr([["off_in"],["in_off_1"]]).then(function(){
+    return narr([["q1_01"]]).then(function(){
+      return choose([
+        {label:"أيوه، أنا اللي بقفل بيدي", value:"a", say:"q1_a_ha"},
+        {label:"ساعات حد بيساعدني", value:"b", say:"q1_b_ha"}
       ]);
-    })
-    .then(function(){
-      if(isBirthday(S.cal,S.birth)){
-        S.age+=1; updMeters();
-        return say(["lp_birthday","bd_01", S.age<=25?"bd_young":(S.age<=40?"bd_mid":"bd_old")]);
+    }).then(function(v){
+      return say([v === "a" ? "q1_a_01" : "q1_b_01"]);
+    });
+  }).then(function(){
+    return say(["q3_01"]).then(function(){
+      return choose([
+        {label:"لأ، مش شاكك في حد", value:"a", say:"q3_a_ha"},
+        {label:"أيوه، في حد", value:"b", say:"q3_b_ha"}
+      ]);
+    }).then(function(v){
+      if (v === "a") { S.rep += 3; return say(["q3_a_01"]); }
+      S.rep -= 2; return say(["q3_b_02"]);
+    });
+  }).then(function(){
+    S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
+    return say(["off_end"]);
+  });
+}
+
+/* ---------- قطع النور ---------- */
+function unitCut(){
+  setScene("قطع النور");
+  return narr([["ec_1"],["ec_2"]]).then(function(){
+    return choose([
+      {label:"أقفل وأستنى", value:"close", say:"ch_64"},
+      {label:"أبيع بالشمع", value:"candle", say:"ch_65"},
+      {label:"أشيل اللبن وأحفظه", value:"ice", say:"ch_66"}
+    ]);
+  }).then(function(v){
+    if (v === "close") { S.money -= 8; return say(["ec_close"]); }
+    if (v === "candle") { S.money += 12; S.rep += 3; return say(["ec_candle"]); }
+    S.money -= 6; S.rep += 1; return say(["ec_ice"]);
+  }).then(function(){
+    S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
+    return say(["ec_after"]);
+  });
+}
+
+/* ---------- الطلبية اللي مجتش ---------- */
+function unitDelivery(){
+  setScene("الطلبية");
+  return narr([["ed_1"],["ed_2"]]).then(function(){
+    return choose([
+      {label:"أستنى لحد بكرة", value:"wait", say:"ch_67"},
+      {label:"أشتري من مورد تاني", value:"other", say:"ch_68"},
+      {label:"أقفل النهاردة", value:"close", say:"ch_69"}
+    ]);
+  }).then(function(v){
+    if (v === "wait") { S.money -= 5; S.rep -= 1; return say(["ed_wait"]); }
+    if (v === "other") { S.money += 10; S.rep += 1; return say(["ed_other"]); }
+    S.money -= 10; return say(["ed_close"]);
+  }).then(function(){
+    S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
+    return null;
+  });
+}
+
+/* ---------- الزحمة ---------- */
+function unitRush(){
+  setScene("زحمة");
+  return narr([["ez_1"],["ez_2"]]).then(function(){
+    return choose([
+      {label:"أخدم اللي بيستعجل", value:"fast", say:"ch_70"},
+      {label:"أخدم بالترتيب", value:"order", say:"ch_71"},
+      {label:"أطلب من واحد يستنى", value:"wait", say:"ch_72"}
+    ]);
+  }).then(function(v){
+    if (v === "fast") { S.money += 8; S.rep -= 3; return say(["ez_fast"]); }
+    if (v === "order") { S.money += 6; S.rep += 3; return say(["ez_order"]); }
+    S.money += 2; return say(["ez_wait"]);
+  }).then(function(){
+    S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
+    return null;
+  });
+}
+
+/* ---------- تسريب في التلاجة ---------- */
+function unitLeak(){
+  setScene("التلاجة");
+  return narr([["el_1"],["el_2"]]).then(function(){
+    return choose([
+      {label:"أصلّحه دلوقتي", value:"fix", say:"ch_73"},
+      {label:"أحط طبق وأستنى", value:"wait", say:"ch_74"}
+    ]);
+  }).then(function(v){
+    if (v === "fix") { S.money -= 15; S.rep += 3; return say(["el_fix"]); }
+    S.money -= 3; return say(["el_wait"]);
+  }).then(function(){
+    S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
+    return null;
+  });
+}
+
+/* ---------- المطرة ---------- */
+function unitRain(){
+  setScene("المطرة");
+  return narr([["ew_1"],["ew_2"]]).then(function(){
+    return choose([
+      {label:"أنزل أكنس المية", value:"sweep", say:"ch_75"},
+      {label:"أسيبها لحد ما تقف", value:"leave", say:"ch_76"}
+    ]);
+  }).then(function(v){
+    if (v === "sweep") { S.rep += 4; S.energy -= 5; return say(["ew_sweep"]); }
+    S.rep -= 2; return say(["ew_leave"]);
+  }).then(function(){
+    S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
+    return null;
+  });
+}
+
+/* ---------- اللي رجع: زبون رفضته، أو ولد سامحته ---------- */
+function carryLines(){
+  var f = poolFlags();
+  var q = [], done = [];
+  if (f.rtBoy) { q.push("rt_boy"); done.push("rtBoy"); }
+  if (f.rtOw) { q.push("rt_ow"); done.push("rtOw"); }
+  if (f.rtTe) { q.push("rt_te"); done.push("rtTe"); }
+  if (!q.length) return Promise.resolve();
+  done.forEach(function (k) { f[k] = 0; });
+  if (f.tab > 0) q.unshift("rt_1");
+  return say(q);
+}
+
+var POOL = [
+  { id: "plain",    run: unitPlain,      tag: "person" },
+  { id: "sayed",    run: customerSayed,  tag: "person" },
+  { id: "huda",     run: customerHuda,   tag: "person" },
+  { id: "karim",    run: customerKarim,  tag: "person" },
+  { id: "boy",      run: unitBoy,        tag: "person" },
+  { id: "oldw",     run: unitOldw,       tag: "person" },
+  { id: "teach",    run: unitTeach,      tag: "person" },
+  { id: "supplier", run: supplierScene,  tag: "heavy"  },
+  { id: "officer",  run: unitOfficer,    tag: "heavy"  },
+  { id: "cut",      run: unitCut,        tag: "heavy"  },
+  { id: "delivery", run: unitDelivery,   tag: "heavy"  },
+  { id: "rush",     run: unitRush,       tag: "light"  }
+];
+/* المقاطعات: بتدخل في النص بدل سحب عادي */
+var INTERRUPTS = [
+  { id: "leak", run: unitLeak, tag: "light" },
+  { id: "rain", run: unitRain, tag: "heavy" }
+];
+function runUnits(list) {
+  var p = Promise.resolve();
+  (list || []).forEach(function (u) {
+    p = p.then(function () { if (u && u.run) return u.run(); });
+  });
+  return p;
+}
+function poolFlags() {
+  if (!S.flags) S.flags = {};
+  var f = S.flags;
+  if (!f.seen) f.seen = {};
+  if (!f.recent) f.recent = [];
+  return f;
+}
+function pickOne(pool, used, seen) {
+  var bag = [];
+  pool.forEach(function (u) {
+    if (used[u.id]) return;
+    var w = seen[u.id] ? 1 : 3;      // اللي ما شافهوش بيتقدّم
+    for (var i = 0; i < w; i++) bag.push(u);
+  });
+  if (!bag.length) return null;
+  return bag[Math.floor(Math.random() * bag.length)];
+}
+function drawOnce(n) {
+  var f = poolFlags();
+  var cool = f.cool || [];        // وشوف امبارح مش بيرجعوا النهاردة
+  var pool = POOL.filter(function (u) { return u.id !== f.lastUnit && cool.indexOf(u.id) < 0; });
+  if (pool.length < n) pool = POOL.filter(function (u) { return u.id !== f.lastUnit; });
+  var picks = [], used = {};
+  for (var k = 0; k < n; k++) {
+    var u = pickOne(pool, used, f.seen);
+    if (!u) break;
+    picks.push(u); used[u.id] = 1;
+  }
+  return picks;
+}
+function comboKey(picks) {
+  return picks.map(function (u) { return u.id; }).sort().join("+");
+}
+/* اليوم: ٣ أو ٤ وحدات، ومقاطعة أحياناً */
+function drawUnits() {
+  var f = poolFlags();
+  var n = 3 + (Math.random() < 0.4 ? 1 : 0);
+  var picks = drawOnce(n), tries = 0;
+  while (tries < 12 && f.recent.indexOf(comboKey(picks)) >= 0) { picks = drawOnce(n); tries++; }
+  if (INTERRUPTS.length && Math.random() < 0.35) {
+    var usedIds = {};
+    picks.forEach(function (u) { usedIds[u.id] = 1; });
+    var intr = pickOne(INTERRUPTS.filter(function (u) { return (f.cool || []).indexOf(u.id) < 0; }), usedIds, f.seen);
+    if (intr) picks.splice(1, 0, intr);
+  }
+  picks = fixDraw(picks, f);
+  picks.forEach(function (u) { f.seen[u.id] = (f.seen[u.id] || 0) + 1; });
+  if (picks.length) f.lastUnit = picks[picks.length - 1].id;
+  f.cool = picks.map(function (u) { return u.id; });
+  f.recent.push(comboKey(picks));
+  while (f.recent.length > 7) f.recent.shift();
+  return picks;
+}
+/* قواعد اليوم: شخص كل يوم، مفيش تلاتة تقيلين ورا بعض، وفيه حاجة خفيفة */
+function fixDraw(picks, f) {
+  var cool = f.cool || [];
+  function ids() { return picks.map(function (u) { return u.id; }); }
+  function pickTag(tags, avoid) {
+    var bad = ids().concat(avoid || []);
+    var pool = POOL.filter(function (u) {
+      return tags.indexOf(u.tag) >= 0 && bad.indexOf(u.id) < 0 && cool.indexOf(u.id) < 0;
+    });
+    if (!pool.length) {
+      pool = POOL.filter(function (u) { return tags.indexOf(u.tag) >= 0 && bad.indexOf(u.id) < 0; });
+    }
+    if (!pool.length) return null;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+  // ١. شخص، واتنين لو اليوم فيه تلاتة تقيلين
+  function people(p) { return p.filter(function (u) { return u.tag === "person"; }).length; }
+  var heavies = picks.filter(function (u) { return u.tag === "heavy"; }).length;
+  var need = heavies >= 3 ? 2 : 1;
+  while (people(picks) < need) {
+    var idx = -1;
+    for (var a = 1; a < picks.length; a++) { if (picks[a].tag === "heavy") { idx = a; break; } }
+    if (idx < 0) { for (var b = picks.length - 1; b >= 0; b--) { if (picks[b].tag !== "person") { idx = b; break; } } }
+    if (idx < 0) break;
+    var pr = pickTag(["person"], [picks[idx].id]);
+    if (!pr) break;
+    picks[idx] = pr;
+  }
+  // ١ب. شخص في النص، مش على الأول بس
+  if (picks.length >= 3 && people(picks) === 1) {
+    var mid = 1 + Math.floor(Math.random() * (picks.length - 1));
+    var pr2 = pickTag(["person"], [picks[mid].id]);
+    if (pr2) picks[mid] = pr2;
+  }
+  // ٢. مفيش تلاتة تقيلين ورا بعض
+  for (var i = 2; i < picks.length; i++) {
+    if (picks[i].tag === "heavy" && picks[i - 1].tag === "heavy" && picks[i - 2].tag === "heavy") {
+      var r = pickTag(["light", "person"], [picks[i].id]);
+      if (r) picks[i] = r;
+    }
+  }
+  // ٣. لازم حاجة خفيفة في اليوم
+  if (!picks.some(function (u) { return u.tag === "light"; })) {
+    var heavy = picks.filter(function (u) { return u.tag === "heavy"; });
+    if (heavy.length >= 2) {
+      for (var k = picks.length - 1; k >= 0; k--) {
+        if (picks[k].tag === "heavy") {
+          var l = pickTag(["light"], [picks[k].id]);
+          if (l) picks[k] = l;
+          break;
+        }
       }
-    })
-    .then(function(){ return say(["lp_02","lp_04"]); })
-    .then(function(){ return sfx("bell"); })          // الجرس مع دخول الزبون
+    }
+  }
+  return picks;
+}
+function morningVar() {
+  var i = 1 + Math.floor(Math.random() * 4);
+  return ["mo_" + i, "mo_" + i + "b"];
+}
+function nightVar() {
+  var i = 1 + Math.floor(Math.random() * 4);
+  var q = ["ni_" + i];
+  if (i === 4) q.push("ni_4b");
+  return q;
+}
+
+/* الزبون العادي: السعر، والفصال، والوزن، والدفع — وحدة في البركة */
+function unitPlain(){
+  return sfx("bell")
     .then(function(){
       return beat("bt_greet_q", [
         { l: "أسلم عليه", v: "hi", say: "bt_greet_hi", do: function(){ addRep(2); } },
@@ -2535,6 +2836,53 @@ function enterDay(fromResume){
         { l: "أخلّص اللي في إيدي", v: "wait", say: "bt_second_wait", do: function(){ addMoney(-3); } }
       ]);
     })
+}
+
+function enterDay(fromResume){
+  updMeters();
+  saveGame();
+  music(S.rep >= 55 ? "warm" : (S.rep >= 35 ? "calm" : "sad"));
+  // اللي على الدفتر بيرجع أول الصبح، قبل أي حاجة
+  var pre = Promise.resolve();
+  if (S.flags && S.flags.tab > 0) {
+    var owed = S.flags.tab;
+    pre = narr([["tab_back"],["tab_inner"]]).then(function(){
+      S.money += owed; S.flags.tab = 0; S.rep += 4;
+      S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
+    });
+  }
+  curQueue=[dayCounter(S.day)];
+  return pre.then(function(){ return (fromResume ? Promise.resolve() : say(curQueue)); })
+    .then(morningScene)
+    .then(function(){ setScene("يوم "+S.day); curQueue=["lp_01"]; return amb("fridge"); })
+    .then(function(){ return amb("amb_shop"); })
+    .then(function(){
+      var w = weatherOf(S.day);
+      S.flags.weather = w;
+      var wid = w==="rain" ? "wx_rain" : (w==="heat" ? "wx_heat" : "wx_clear");
+      var m=S.cal.m, sea=null;
+      if(m===9) sea="sea_school";
+      else if(m===6||m===7||m===8) sea="sea_summer";
+      var parts=[morningVar()].concat([[wid]]);
+      if(sea) parts.push([sea+"_01"],[sea+"_02"]);
+      if(w==="rain") return amb("rain").then(function(){ return narr(parts, "كمّل", false, 4); });
+      return narr(parts, "كمّل", false, 4);
+    })
+    .then(function(){
+      return beat("bt_shelf_q", [
+        { l: "الرف اللي قدام", v: "front", say: "bt_shelf_front", do: function(){ addRep(2); } },
+        { l: "المخزن", v: "back", say: "bt_shelf_back", do: function(){ addMoney(5); } }
+      ]);
+    })
+    .then(function(){
+      if(isBirthday(S.cal,S.birth)){
+        S.age+=1; updMeters();
+        return say(["lp_birthday","bd_01", S.age<=25?"bd_young":(S.age<=40?"bd_mid":"bd_old")]);
+      }
+    })
+    .then(function(){ return say(["lp_02","lp_04"]); })
+    .then(function(){ return runUnits(drawUnits()); })
+    .then(function(){ return carryLines(); })
     .then(smallWin)                                   // المكسب الصغير والمحل لسه مفتوح
     .then(function(){
       return beat("bt_close_q", [
@@ -2547,7 +2895,7 @@ function enterDay(fromResume){
     .then(function(){ return sfx("key"); })
     .then(function(){ return sfx("car_pull_away"); })
     .then(function(){ S.rep=Math.max(0,Math.min(100,S.rep)); updMeters(); })
-    .then(function(){ return say(["lp_close_01","lp_close_02"]); })
+    .then(function(){ return say(["lp_close_01","lp_close_02"].concat(nightVar())); })
     .then(function(){
       return beat("bt_count_q", [
         { l: "أعدّها", v: "yes", say: "bt_count_yes", sfx: "paper_rustle", do: function(){ addRep(2); addMoney(2); } },

@@ -581,3 +581,33 @@ in_sayed_1, in_sayed_2, in_huda_1, in_huda_2, in_karim_1 (inner)
 - `S.flags.tab` — الشاي على الدفتر. أول `enterDay` بعده: `tab_back` + `tab_inner`، الفلوس ترجع +4 سمعة. الهدية: مفيش حاجة بترجع.
 - `S.flags.promise` — الوعد. في يوم فيه اختيار السعر: «بسعر أعلى» = `prom_broken`، −10 سمعة، والوعد بيموت. «بالسعر العادل» = `prom_kept` مرة واحدة، +4 سمعة.
 - `S.flags.badCheese` / `deniedCheese` — مؤشرات، مفيش كلام عليها لسه.
+
+## v1.25.0 — التنويع
+
+الملف الكامل للسطور في `/downloads/variety-lines.md` (90 سطر، اتسجلوا كلهم).
+
+### البركة
+12 وحدة في `POOL` + 2 مقاطعات في `INTERRUPTS`:
+plain, sayed, huda, karim, supplier, boy, oldw, teach, officer, cut, delivery, rush
+leak, rain (مقاطعات)
+
+### قواعد السحب
+- ٣ وحدات في اليوم، و٤ بنسبة ٤٠٪.
+- الوحدة اللي ما شافهاش وزنها ٣× أول مرة.
+- وشوف امبارح (`flags.cool`) مش بيرجعوا النهاردة، ولا المقاطعات كمان.
+- مفيش نفس توليفة في آخر ٧ أيام (`flags.recent`).
+- مقاطعة بنسبة ٣٥٪ بتدخل في النص.
+
+### الحمل
+`flags.rtBoy` / `rtOw` / `rtTe` → `carryLines()` بعد وحدات اليوم.
+`flags.tab` و`flags.promise` زي 1.24.0.
+
+### الصبح والليل
+`morningVar()` من `mo_1..4` + `mo_Xb`، و`nightVar()` من `ni_1..4`.
+
+### v1.25.1 — تصنيف البركة
+كل وحدة ليها `tag`:
+- person: plain, sayed, huda, karim, boy, oldw, teach
+- heavy: supplier, officer, cut, delivery
+- light: rush, leak, rain (rain مقاطعة تقيلة؟ لأ: rain = heavy، leak = light)
+القواعد في `fixDraw()`: شخص كل يوم، مفيش ٣ تقيلين ورا بعض، ولازم وحدة خفيفة.
