@@ -796,10 +796,10 @@ function speedIdx(v) {
 }
 function speedName() { return SPEEDS[speedIdx(SET.speed)].txt; }
 function volWord(v) { return v <= 0.01 ? "مقفول" : Math.round(v * 100) + "%"; }
-var DEFAULTS = { voice: 1.0, sfx: 0.85, music: 0.16, amb: true, quran: false, noise: false, speed: SPEED_DEFAULT, spd2: true };
+var DEFAULTS = { voice: 1.0, sfx: 0.85, music: 0.16, amb: true, quran: false, noise: false, reader: true, speed: SPEED_DEFAULT, spd2: true };
 
 var SET = (function () {
-  var s = { voice: 1.0, sfx: 0.85, music: 0.16, amb: true, quran: false, noise: false, speed: SPEED_DEFAULT, spd2: true };
+  var s = { voice: 1.0, sfx: 0.85, music: 0.16, amb: true, quran: false, noise: false, reader: true, speed: SPEED_DEFAULT, spd2: true };
   try {
     var raw = localStorage.getItem(SET_KEY);
     if (raw) {
@@ -1260,6 +1260,15 @@ function settingsScene() {
         function () { say(verSay()); }
       ));
       $choices.appendChild(mk(
+        "الصوت اللي بيقرا: " + (SET.reader === false ? "مقفول" : "شغال"),
+        "الصوت اللي بيقرا الاختيارات والزرارين، دلوقتي " + (SET.reader === false ? "مقفول" : "شغال") + ". اضغط تغيّره",
+        function () {
+          SET.reader = (SET.reader === false); saveSettings();
+          announce("الصوت اللي بيقرا: " + (SET.reader === false ? "مقفول" : "شغال"));
+          paint2();
+        }
+      ));
+      $choices.appendChild(mk(
         "دوّر على تحديث",
         "دوّر على تحديث. لو فيه نسخة جديدة هيعرضها عليك",
         function () {
@@ -1539,6 +1548,7 @@ function ambStop(name) {
 }
 function ambStopAll() {
   Object.keys(AMB).forEach(function (k) { ambStop(k); });
+  STREET_CUR = null;                   // عشان الشارع يرجع يشتغل بعد كده
 }
 /* المشاهد اللي صوت المكان مابيشتغلش فيها: برة المحل */
 var AMB_OFF = {};
@@ -1734,6 +1744,7 @@ function watchdog(){
 setInterval(watchdog, 700);
 /* قارئ الشاشة مايتكلمش فوق صوت اللعبة: الإعلان بيتسجّل، وبيتقال بس لما تكون ساكتة */
 function announce(m){
+  if (SET.reader === false) return;     // الصوت اللي بيقرا مقفول
   $status.textContent="";
   if (SPEAKING > 0 || audioAlive()) return;
   setTimeout(function(){ if (SPEAKING > 0) return; $status.textContent=m; }, 30);
@@ -2590,6 +2601,9 @@ function truthId() {
 function homeScene(){
   setScene("البيت");
   PHASE = "night";
+  // البيت مالهوش دعوة بالشارع: بنقفل كل خلفية قبل المروحة
+  try { ambStopAll(); } catch (e) {}
+  ambStreetStop();
   amb("fan_house");                    // المروحة بتشتغل أول ما تدخل
   var bad = S.flags.reprimand || S.flags.cheatCaught;
   if (bad) {
@@ -3592,7 +3606,7 @@ function enterDay(fromResume){
     .then(function(){ return sfx("chair_move"); })
     .then(function(){ return sfx("shutter"); })
     .then(function(){ return sfx("key"); })
-    .then(function(){ return sfx("car_pull_away"); })
+    .then(function(){ return sfx("steps_gravel"); })
     .then(function(){ return ambStop("amb_shop"); })
     .then(function(){ PHASE = "evening"; return ambStreet(); })
     .then(function(){ S.rep=Math.max(0,Math.min(100,S.rep)); updMeters(); })
