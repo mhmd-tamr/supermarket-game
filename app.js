@@ -696,8 +696,8 @@ var ECON = {
 };
 /* سلّة عمو سيد وسلّة أم خالد — أسماء الأصناف بس، السعر بيتحسب من الجدول */
 var BASKET = {
-  sayed: ["bread_baladi", "milk", "tea_40"],
-  huda:  ["bread_baladi", "cheese_white", "tomato"],
+  sayed: ["rice", "sugar", "tea_arosa", "soap"],
+  huda:  ["cheese_white", "oil_sunflower", "tomato"],
   day:   ["bread_baladi", "milk", "cheese_white", "tomato"]
 };
 var ECON_FIX = {
@@ -1920,7 +1920,7 @@ function dayOne(){
   S.day=1;
   setScene("أول يوم");
   curQueue=[dayCounter(1)];
-  say(curQueue)
+  return say(curQueue)
     .then(morningScene)
     .then(function(){
       var c = ageCat();
@@ -1939,7 +1939,7 @@ function dayOne(){
 function supplierScene(){
   setScene("الطلبية");
   curQueue=["sup_01"];
-  narr([["sup_01"],["sup_02"],["sup_03"],["nt_supplier"],["sup_inner"],["sup_q"]])
+  return narr([["sup_01"],["sup_02"],["sup_03"],["nt_supplier"],["sup_inner"],["sup_q"]])
     .then(function(){ return sfx("intuition"); })
     .then(function(){
       return choose([
@@ -1972,11 +1972,11 @@ function customerSayed(){
   setScene("عمو سيد");
   curQueue=["c1_01"];
   var sp = fairPrice("sayed");
-  narr([["c1_01"]])
+  return narr([["c1_01"]])
     .then(function(){ return sfx("bell"); })
-    .then(function(){ return narr([[addrKey("sayed")],["in_sayed_1"],["c1_02"],["c1_03"],
+    .then(function(){ return narr([[addrKey("sayed")],["in_sayed_1"],["sy_month_01"],["sy_month_02"],["c1_03"],
                                    priceIds("pr_say", sp),
-                                   ["in_sayed_2"],["c1_05"],["pr_bag_done"],["c1_07"]]); })
+                                   ["in_sayed_2"],["sy_month_03"],["pr_bag_done"],["c1_07"]]); })
     .then(function(){ return sfx("bag"); })
     .then(function(){ return sfx("drawer"); })
     .then(function(){ return sfx("coin"); })
@@ -2016,10 +2016,10 @@ function sayedTea(){
 function customerHuda(){
   setScene("أم خالد");
   curQueue=["c2_01"];
-  narr([["c2_01"]])
+  return narr([["c2_01"]])
     .then(function(){ return sfx("bell"); })
     .then(function(){ return sfx("intuition"); })
-    .then(function(){ return narr([[addrKey("huda")],["in_huda_1"],["c2_02"],["c2_03"],["c2_q"],["nt_price"],["pr_huda_ask"]]); })
+    .then(function(){ return narr([[addrKey("huda")],["in_huda_1"],["hd_month_01"],["c2_03"],["c2_q"],["nt_price"],["pr_huda_ask"]]); })
     .then(function(){
       return choose([
         {label:fairPrice("huda") + " جنيه — نفس سعر عمو سيد",value:"fair",
@@ -2033,7 +2033,7 @@ function customerHuda(){
 function hudaFair(){
   S.chargedOver=false;
   var fp = fairPrice("huda");
-  narr([["pr_fair_01"], priceIds("pr_say_f", fp), ["c2_fair_01","pr_fair_after"]])
+  return narr([["pr_fair_01"], priceIds("pr_say_f", fp), ["c2_fair_01","hd_month_03","pr_fair_after"]])
     .then(function(){ return sfx("bag"); })
     .then(function(){ return sfx("drawer"); })
     .then(function(){ return sfx("coin"); })
@@ -2049,11 +2049,11 @@ function hudaOver(){
   S.flags.fewCustomers = (S.flags.fewCustomers || 0) + 1;
   S.flags.wdOver = 1;
   var op = overPrice("huda");
-  priceSay("pr_say_f", op)
+  return priceSay("pr_say_f", op)
     .then(function(){ return sfx("bag"); })
     .then(function(){ return sfx("drawer"); })
     .then(function(){ return sfx("coin"); })
-    .then(function(){ return narr([["pr_over_react"],["in_huda_2"],["c2_over_02"]]); })
+    .then(function(){ return narr([["pr_over_react"],["in_huda_2"],["c2_over_02","hd_month_03"]]); })
     .then(function(){
       S.money+=op; recordPrice("huda", op); S.rep-=12; updMeters();
       return sfx("chime_bad");
@@ -2091,7 +2091,7 @@ function customerKarim(){
   setScene("كريم");
   var hudaPaid = (S.priceMemory && S.priceMemory.huda) || fairPrice("huda");
   var sayedPaid = (S.priceMemory && S.priceMemory.sayed) || fairPrice("sayed");
-  var over = hudaPaid > sayedPaid;
+  var over = !!S.chargedOver;
   var intro = over
     ? ["c3_01","c3_02"]
     : ["c3_01","c3_fair_01","c3_fair_02","c3_fair_03"];
@@ -2223,7 +2223,7 @@ function endOfDayOne(){
               : (S.confronted==="lie" ? "e1_chg_lie"
               : (S.confronted==="ignore" ? "e1_chg_ign" : "e1_chg_over2"));
   var moneyList = [].concat(moneyLine("money_sales", sales), moneyLine("money_cost", cost), moneyPart);
-  narr([["e1_01","e1_02"], moneyList, ["e1_06", repPart, chgPart, "e1_07", "e1_08", "e1_09", "e1_10"]], "كمّل", true)
+  return narr([["e1_01","e1_02"], moneyList, ["e1_06", repPart, chgPart, "e1_07", "e1_08", "e1_09", "e1_10"]], "كمّل", true)
     .then(smallWin)
     .then(function(){ return sfx("shutter"); })
     .then(function(){ return ambStop("amb_shop"); })
@@ -2247,7 +2247,7 @@ function homeScene(){
   }
   var warm = S.fam>=45;
   curQueue=["h_01","h_02"];
-  narr([["h_01"],["h_02"],[warm?"h_03":"h_04"]])
+  return narr([["h_01"],["h_02"],[warm?"h_03":"h_04"]])
     .then(function(){ return sfx(warm?"home_warm":"home_cold"); })
     .then(function(){ return homeDialog(); });
 }
@@ -2264,7 +2264,7 @@ function reprimandScene(){
   if (loss) parts.push(["sc_loss_01"],["sc_loss_02"]);
   parts.push(["sc_01"],["sc_02"],["sc_03"],["nt_home"]);
   addFam(-18); updMeters();
-  narr(parts)
+  return narr(parts)
     .then(function(){ return amb("home_cold"); })
     .then(function(){ return sfx("chime_bad"); })
     .then(function(){ return sfx("intuition"); })
@@ -2298,7 +2298,7 @@ function homeDialog(){
           : who==="mother" ? (S.gender==="m"?"hf_mother":"hf_mother_f")
           : (S.gender==="m"?"hf_spouse":"hf_spouse_f");
   curQueue=[ask];
-  narr([[ask],["ha_01"]])
+  return narr([[ask],["ha_01"]])
     .then(function(){ return sfx("intuition"); })
     .then(function(){ return choose([
       {label:"أقول الحقيقة كاملة",value:"truth",say:"ch_26"},
