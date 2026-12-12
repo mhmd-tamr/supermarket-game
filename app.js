@@ -1317,7 +1317,7 @@ function watchdog(){
   if (SPEAKING > 0 || CHOICE_READING) return;
   if ($choices.querySelector("button") || $choices.querySelector("input")) return;
   // السكوت اللي بيوجع هو سكوت كل حاجة: مفيش كلام ومفيش صوت مكان
-  if (Date.now() - Math.max(LAST_ACT, LAST_SFX) < 4000) return;
+  if (Date.now() - LAST_ACT < 3500) return;
   if (WD_SHOWN) return;
   WD_SHOWN = true;
   if (window.__wd) window.__wd.push(document.getElementById("scene").textContent);
@@ -2082,7 +2082,7 @@ function billsScene(){
         addFam(-12); S.money=Math.max(0,S.money-20); updMeters();
         return narr([["hm_broke"]]).then(function(){ return nightScene(); });
       }
-      return narr([["nt_bills"]]).then(function(){ return choose([
+      return narr([["nt_bills"]], "كمّل", true).then(function(){ return choose([
         {label:"أدفع مصاريف البيت ("+due+" جنيه)",value:"pay",say:"ch_29"},
         {label:"أأجّل الدفع",value:"skip",say:"ch_30"}
       ]); }).then(function(v){
