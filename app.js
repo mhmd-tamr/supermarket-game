@@ -1421,8 +1421,10 @@ var HAVE = {};
   for (var i = 0; i < h.length; i++) HAVE[h[i]] = 1;
 })();
 function lineHasAudio(id) { return !!HAVE[id]; }
+/* المقاطع اللي بتوصل ورا بعض زي كلمة واحدة: العشرات والوحدات بس.
+   الأرقام المفردة (ver_) بتتقري واحدة ورا واحدة، كل واحدة تستنى التانية تخلص. */
 function isNumId(id) {
-  return /^(num_|ver_)/.test(id) || id === "egp" || id === "pct";
+  return /^num_/.test(id);
 }
 function lineText(id) { var L = LINES[id]; return L ? L.t : ""; }
 
