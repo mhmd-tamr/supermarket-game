@@ -76,7 +76,8 @@ function newState() {
   return { country:"eg", name:"", nameSlug:"", gender:"m", temper:"hadi", age:25, energy:95,
     birth:{m:0,d:0}, cal:{y:2026,m:9,d:1}, day:1,
     money:(typeof ECON_FIX!=="undefined"?ECON_FIX.start_money:200), rep:50, fam:55, priceMemory:{}, flags:{},
-    chargedOver:false, confronted:"", invest:0, log:[], dayLog:[], started:false };
+    chargedOver:false, confronted:"", invest:0, log:[], dayLog:[], started:false,
+    rent:{ amount:600, dueDay:8, lastDist:null, intro:0 } };
 }
 var rate = 1.0, lastSound = null, curQueue = [], stopFlag = false;
 var SKIP_TOKEN = 0, SPEAKING = 0, CUR_EL = null, CUR_FIN = null;
@@ -1267,6 +1268,14 @@ function ambStop(name) {
   var a = AMB[name];
   if (a) { try { a.pause(); a.currentTime = 0; } catch (e) {} }
 }
+function ambStopAll() {
+  Object.keys(AMB).forEach(function (k) { ambStop(k); });
+}
+/* المشاهد اللي صوت المكان مابيشتغلش فيها: برة المحل */
+var AMB_OFF = {};
+["سوبر ماركت بالصوت","البداية","خريطة العالم","اسمك","عندك كام سنة","ذكر ولا أنثى","طبعك",
+ "البيت","الليل","تقرير اليوم","دفتر المحل","الإعدادات","أيام جاية","اليوم التاني",
+ "نتيجة التحقيق","مصاريف الشهر","نهاية الجلسة","عن اللعبة"].forEach(function (t) { AMB_OFF[t] = 1; });
 
 function sfx(name) {
   touchAct(); touchSfx();
@@ -1283,6 +1292,7 @@ function sfx(name) {
 }
 
 function say(ids) {
+  if (RUN_OVER) return Promise.resolve();
   if (PANEL_DEPTH > 0 && !PANEL_SPEAK) {
     return panelFree().then(function () { return say(ids); });
   }
@@ -1404,6 +1414,8 @@ function setScene(t){
   if (t !== LAST_SCENE) {
     LAST_SCENE = t;
     if (SCENE_SAY[t]) PENDING_SCENE = SCENE_SAY[t];
+    // صوت الشارع والمحل بيقف أول ما نخرج من المحل، وأول ما نرجع للبوابة
+    if (AMB_OFF[t]) ambStopAll();
   }
   // التركيز مايفضلش على الصفحة نفسها بعد قرار
   if (document.activeElement === document.body && $scene.focus) { try { $scene.focus(); } catch (e) {} }
@@ -1511,8 +1523,8 @@ function choose(opts){
         b.type="button"; b.textContent=(i+1)+". "+o.label;
         b.setAttribute("aria-label","اختيار "+(i+1)+": "+o.label);
         b.addEventListener("click",function(){
-          if (CHOICE_READING) { CHOICE_GEN++; SKIP_TOKEN++; stopVoice(); CHOICE_READING=false; if(window.__dbg)window.__dbg.push("hurry"); return; }
-          if(window.__dbg)window.__dbg.push("click"+i); CHOICE_GEN++; stopVoice(); $choices.innerHTML=""; PENDING_CHOICE=null; announce("اخترت: "+o.label); var sid=o.say||LABEL_SAY[o.label];
+          // ضغطة واحدة تختار: إيقاف الكلام جزء من الاختيار
+          if(window.__dbg)window.__dbg.push("click"+i); CHOICE_GEN++; CHOICE_READING=false; SKIP_TOKEN++; stopVoice(); $choices.innerHTML=""; PENDING_CHOICE=null; announce("اخترت: "+o.label); var sid=o.say||LABEL_SAY[o.label];
           var conf = o.ids && o.ids.length ? say(["ch_pick"].concat(o.ids))
                    : (sid ? say(["ch_pick", sid]) : say(["ch_pick"]));
           conf.then(function(){ resolve(o.value); }); });
@@ -1534,7 +1546,7 @@ function nextBtn(label){
       b.type="button"; b.textContent=label||"كمّل";
       b.setAttribute("aria-label",label||"كمّل للخطوة اللي بعدها");
       b.addEventListener("click",function(){
-        if (CHOICE_READING) { SKIP_TOKEN++; stopVoice(); return; }   // استعجال الأول
+        CHOICE_READING=false; SKIP_TOKEN++; stopVoice();
         $choices.innerHTML=""; PENDING_CHOICE=null; resolve(true);
       });
       $choices.appendChild(b); b.focus();
@@ -1646,7 +1658,8 @@ document.addEventListener("keydown",function(e){
   var k=e.key;
   if(k==="r"||k==="R"||k==="ر"){ e.preventDefault(); document.getElementById("b-repeat").click(); return; }
   // طول ما في كلام شغال: إنتر ومسافة بيستعجلوا بس، ومابيختاروش حاجة
-  if((k===" "||k==="Spacebar"||k==="Enter") && SPEAKING>0){
+  var onCtl = tg && (tg.tagName === "BUTTON" || tg.tagName === "A");
+  if((k===" "||k==="Spacebar"||k==="Enter") && SPEAKING>0 && !onCtl){
     e.preventDefault();
     e.stopPropagation();
     SKIP_TOKEN++;
@@ -1663,6 +1676,7 @@ document.addEventListener("keydown",function(e){
   }
 });
 window.__S = function(){ return S; };
+window.__rent = function(){ return rentEndOfDay(); };
 window.__boot = boot;
 function boot(){
   S=newState(); S.started=true; updMeters(); applySettings();
@@ -2129,10 +2143,56 @@ var NUMSET=[0,5,10,15,20,25,30,35,40,45,50,60,70,80,90,100,120,150,200,250,300];
 function nearestNum(v){ var best=0,bd=1e9;
   NUMSET.forEach(function(n){ var d=Math.abs(n-v); if(d<bd){bd=d;best=n;} }); return best; }
 
+/* ===================== الإيجار =====================
+   رقم وموعد. كل آخر يوم بيقول المسافة وبس، بنفس الصوت، من غير أي تشجيع.
+   ===================================================== */
+var RUN_OVER = false;
+function rentState() {
+  if (!S.rent) S.rent = { amount: 600, dueDay: 8, lastDist: null, intro: 0 };
+  return S.rent;
+}
+function rentOwed() { return Math.max(0, rentState().amount - Math.max(0, S.money)); }
+function rentDaysLeft() { return Math.max(0, rentState().dueDay - S.day); }
+function rentIntro() {
+  var r = rentState();
+  if (r.intro) return Promise.resolve();
+  r.intro = 1;
+  return say(["rn_intro"].concat(moneyWords(r.amount)).concat(["egp"]));
+}
+function rentEndOfDay() {
+  var r = rentState();
+  if (RUN_OVER) return Promise.resolve(true);
+  if (S.day >= r.dueDay) {
+    if (S.money >= r.amount) {
+      S.money -= r.amount; r.dueDay += 7; r.lastDist = null; updMeters();
+      return say(["rn_paid"]).then(function () { return false; });
+    }
+    return say(["rn_late"]).then(function () { return say(["rn_end"]); })
+      .then(function () { gameOver("قفل المحل. الإيجار ماجاش."); return true; });
+  }
+  var owed = rentOwed(), days = rentDaysLeft();
+  var q;
+  if (owed > 0) {
+    q = ["rn_head"].concat(moneyWords(owed)).concat(["egp"])
+        .concat(["rn_days"]).concat(moneyWords(days)).concat(["rn_dayword"]);
+  } else {
+    q = ["rn_days"].concat(moneyWords(days)).concat(["rn_dayword"]);
+  }
+  var worse = (r.lastDist !== null && owed > r.lastDist);
+  r.lastDist = owed;
+  return say(q).then(function () {
+    if (worse) return say(["rn_worse"]);
+  }).then(function () {
+    // التحذير قبلها بيومين، بنفس الصوت، عشان الخسارة تبقى حساب مش مقلب
+    if (days <= 2 && owed > 0) return say(["rn_warn"]);
+  }).then(function () { return false; });
+}
+
 function endOfDayOne(){
   music(S.rep >= 50 ? "warm" : "sad");
   S.dayLog.push({day:S.day,over:S.chargedOver,rep:S.rep,rain:S.flags.weather==="rain"});
   setScene("تقرير اليوم");
+  rentIntro();
   var sales = (S.priceMemory.sayed || 0) + (S.priceMemory.huda || 0);
   var cost = ECON_FIX.day_cost;
   var profit = sales - cost;
@@ -2278,8 +2338,9 @@ function nightRoutine(){
 function nightScene(){
   setScene("الليل");
   curQueue=["night_01"];
+  var rentP = rentEndOfDay();
   // الليل كله رجع زي ما كان، تلات مراحل، وكل جولة لحد خمس سطور
-  return sfx("door_open")
+  return rentP.then(function(){ return sfx("door_open"); })
     .then(function(){ return narr([["night_01","night_02","night_03"],
                                   ["ev_01","ev_02","ev_03","ev_04"]], "كمّل", true, 4); })
     .then(function(){ return sfx("door_close"); })
@@ -2963,6 +3024,7 @@ function loopBills(){
 }
 
 function gameOver(msg){
+  RUN_OVER = true;
   setScene("نهاية الجلسة");
   $choices.innerHTML="";
   var p=document.createElement("p");
@@ -3005,6 +3067,7 @@ function sayGate(ids) {
 }
 function stopGate() {
   stopVoice();
+  try { ambStopAll(); } catch (e) {}
   GATE_CANCEL = true;
   GATE_SPOKE = true; GATE_TRIES = 2;   // خلاص، البوابة مالهاش صوت تاني
   try { if (CUR_EL) { CUR_EL.pause(); CUR_EL.dispatchEvent(new Event("ended")); } } catch (e) {}
@@ -3172,6 +3235,7 @@ function gateBody() {
   ON_GATE = true;
   GATE_CANCEL = false;
   setScene(GAME_NAME);
+  try { ambStopAll(); } catch (e) {}   // صوت الشارع مايفضلش شغال على البوابة
   // مفيش استكمال من غير ضغطة: الصوت بيتقفل قبل أي لمسة
   $narr.textContent = "لعبة سوبر ماركت صوتية. كلها بالسمع.";
   if (!TEST) { try { preloadAll(); } catch (e) {} }
