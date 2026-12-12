@@ -2463,7 +2463,8 @@ var GATE_SPOKE = false, GATE_SPEAKING = false, ON_GATE = false;
 var GATE_TRIES = 0, GATE_REPAINT = false, GATE_CANCEL = false;
 function openingLines() {
   // راجع يكمّل؟ سطر تاني خالص، من غير «اضغط أي زرار تبدأ»
-  return loadGame() ? ["gate_resume"] : ["gate_hello2", "gate_opts"];
+  // لو فيه لعبة محفوظة، البوابة بتسكت، والضغطة هي اللي بتقول «رجعنا» مرة واحدة
+  return loadGame() ? [] : ["gate_hello2", "gate_opts"];
 }
 /* كلام البوابة: بيتقطع في أي لحظة من غير ما يتكلم فوق اللعبة */
 function sayGate(ids) {
