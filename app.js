@@ -89,7 +89,7 @@ var TCODE = { hadi: "ha", had: "hd", wadud: "wd" };
 var BANK = {};
 var PRELOAD_Q = [];
 var PRELOAD_ACTIVE = 0;
-var PRELOAD_MAX = 6;
+var PRELOAD_MAX = 4;   // أربع ملفات في الهوا على الأكتر، عشان الموبايل والنت
 
 var INTRO_IDS = ["i_01","i_02","i_03","i_04","i_05","nt_age","nt_risk","i_06",
  "w_01","w_02","w_06","w_07","w_08","w_09","n_01","n_03","g_01","g_m","g_f",
@@ -137,6 +137,13 @@ function pump() {
   }
 }
 
+/* بنجهّز اللي جاي: أول ستة سطور من المشهد الحالي، أو الجولة اللي بعدها */
+function prefetch(ids) {
+  var list = [].concat(ids).filter(Boolean).slice(0, 6);
+  if (!list.length) return;
+  preload(list, true);
+}
+
 function preload(ids, urgent) {
   var list = [].concat(ids);
   for (var i = list.length - 1; i >= 0; i--) {
@@ -149,9 +156,8 @@ function preload(ids, urgent) {
 }
 
 function preloadAll() {
-  var ids = Object.keys(LINES);
-  preload(INTRO_IDS, true);
-  preload(ids.filter(function (i) { return INTRO_IDS.indexOf(i) < 0; }), false);
+  // بنجيب أول مشهد وسطور البوابة، والباقي بيتجاب قبل ما يحتاجه بلحظة
+  preload(["gate_hello2", "gate_opts", "gate_resume"].concat(INTRO_IDS), true);
   SFX_NAMES.forEach(function (n) {
     if (BANK[n]) return;
     var el = new Audio(sfxFile(n));
@@ -166,7 +172,14 @@ function playSlot(id, isSfx) {
     if (TEST && !REAL) return res(false);
     var slot = BANK[id];
     if (!slot || slot.failed) return res(false);
-    var el = slot.el; CUR_EL = el;
+    var el = slot.el;
+    if (el.__spent) {
+      var fresh = new Audio();
+      fresh.preload = "auto";
+      slot.el = fresh; slot.srcSet = false; el = fresh;
+    }
+    CUR_EL = el;
+    if (el.__fin) { try { el.__fin(true); } catch (e) {} }
     if (!slot.srcSet) {
       if (slot.kind === "sfx") { el.src = sfxFile(id); }
       else { el.src = "audio/" + id + AUDIO_EXT[0]; }
@@ -177,6 +190,7 @@ function playSlot(id, isSfx) {
     function fin(ok) {
       if (done) return; done = true;
       if (CUR_FIN === fin) CUR_FIN = null;
+      if (el.__fin === fin) el.__fin = null;
       el.removeEventListener("ended", onEnd);
       el.removeEventListener("error", onErr);
       clearTimeout(guard);
@@ -186,11 +200,14 @@ function playSlot(id, isSfx) {
     function onErr() { fin(false); }
     el.addEventListener("ended", onEnd);
     el.addEventListener("error", onErr);
-    el.playbackRate = rate;
+    el.playbackRate = (rate && rate > 0) ? rate : 1;
     el.volume = isSfx ? Math.min(1, SET.sfx * (slot.gain === undefined ? 1 : slot.gain)) : SET.voice;
     try { el.currentTime = 0; } catch (e) {}
-    CUR_FIN = fin;
-    guard = setTimeout(function () { fin(true); }, 15000);
+    CUR_FIN = fin; el.__fin = fin;
+    el.addEventListener("timeupdate", function () {
+      if (el.duration && el.currentTime >= el.duration - 0.08) fin(true);
+    });
+    guard = setTimeout(function () { fin(true); }, 8000);
     var p;
     try { p = el.play(); } catch (e) { fin(false); return; }
     if (p && p.then) p.then(function () { AUDIO_OK = true; }, function () { AUDIO_OK = false; });
@@ -1137,6 +1154,7 @@ function speak(id, gen) {
   }
   lastSound = { type: "line", id: id };
   if (S && S.log) { S.log.push(id); if (S.log.length > 12) S.log.shift(); }
+  if (!BANK[id]) { makeSlot(id); }   // مفيش سлот؟ بنعمله، مش بنسيب السطر يتقال كنص
   return playSlot(id, false).then(function (ok) {
     SPEAKING--;
     if (window.__lat) window.__lat.push([id, Date.now()-T0, ok?1:0]);
@@ -1192,6 +1210,7 @@ function say(ids) {
   var q = [].concat(ids);
   if (PENDING_SCENE) { q = [PENDING_SCENE].concat(q); PENDING_SCENE = null; }
   var gen = SKIP_TOKEN;   // التخطي بيقطع الجولة دي بس
+  prefetch(q.slice(0, 6));   // الجولة كلها بتتجاب وهي بتتكلم
   var p = Promise.resolve();
   q.forEach(function (id) { p = p.then(function () { return speak(id, gen); }); });
   return p;
@@ -1215,6 +1234,7 @@ function narr(parts, label, tailPress, maxIds){
       if (big && !extra && part.length <= 2) { chunk=chunk.concat(part); n+=part.length; extra=true; continue; }
       q.unshift(part); break;
     }
+    if (q.length) prefetch([].concat(q[0], q[1] || []).slice(0, 6));
     return say(chunk).then(function(){
       var last = (!q.length && !PENDING_SCENE);
       var more = !last || (tailPress && !tailFired);
@@ -1379,7 +1399,7 @@ var CHOICE_GEN = 0;
 function stopVoice(){
   // بنقفل السطر الشغال من جوه نفسه، عشان اللي مستني مايفضلش مستني للأبد
   try { if (CUR_FIN) { CUR_FIN(true); } } catch (e) {}
-  try { if (CUR_EL) { CUR_EL.pause(); } } catch (e) {}
+  try { if (CUR_EL) { CUR_EL.pause(); CUR_EL.__spent = true; } } catch (e) {}
 }
 var CHOICE_READING = false, READ_GEN = 0;
 function speakChoices(opts){
@@ -2449,12 +2469,19 @@ function openingLines() {
 function sayGate(ids) {
   var q = [].concat(ids), p = Promise.resolve();
   q.forEach(function (id) {
-    p = p.then(function () { if (GATE_CANCEL) return; return speak(id); });
+    p = p.then(function () {
+      if (GATE_CANCEL) { if (window.__gate) window.__gate.push([id, "cancelled"]); return; }
+      var has = !!BANK[id];
+      if (window.__gate) window.__gate.push([id, "hasSlot:" + has]);
+      return speak(id);
+    });
   });
   return p;
 }
 function stopGate() {
+  stopVoice();
   GATE_CANCEL = true;
+  GATE_SPOKE = true; GATE_TRIES = 2;   // خلاص، البوابة مالهاش صوت تاني
   try { if (CUR_EL) { CUR_EL.pause(); CUR_EL.dispatchEvent(new Event("ended")); } } catch (e) {}
 }
 function gateSpeak() {
@@ -2468,13 +2495,16 @@ function gateSpeak() {
   });
 }
 ["pointerdown", "keydown", "touchstart"].forEach(function (ev) {
-  document.addEventListener(ev, function () {
-    if (!GATE_SPOKE) gateSpeak();
+  document.addEventListener(ev, function (e) {
+    if (GATE_SPOKE) return;
+    var tg = e.target;
+    if (tg && (tg.tagName === "BUTTON" || (tg.closest && tg.closest("#choices")))) return;
+    gateSpeak();
   }, true);
 });
 function resumeDay() {
   setScene("يوم " + S.day);
-  var q = ["rs_open", "rs_day"];
+  var q = ["gate_resume", "rs_open", "rs_day"];
   if (S.day <= 10) { q.push(dayCounter(S.day)); }
   else { String(S.day).split("").forEach(function (d) { q.push("ver_" + d); }); }
   q.push("rs_money");
@@ -2491,7 +2521,13 @@ function resumeGame(saved) {
   ON_GATE = false;
   S = saved; S.started = true;
   updMeters(); applySettings();
-  if (!TEST) { try { musicInit(); } catch (e) {} music(S.rep >= 55 ? "warm" : (S.rep >= 35 ? "calm" : "sad")); }
+  // الموسيقى تبدأ تحت سطر الرجوع، مش قبله
+  if (!TEST) {
+    try { musicInit(); } catch (e) {}
+    setTimeout(function () {
+      try { music(S.rep >= 55 ? "warm" : (S.rep >= 35 ? "calm" : "sad")); duck(true); } catch (e) {}
+    }, 400);
+  }
   return gateSpeak().then(resumeDay);
 }
 
@@ -2513,10 +2549,12 @@ function gateBody() {
     b.textContent = "كمّل من حيث وقفت";
     b.setAttribute("aria-label", "كمّل اللعبة من حيث وقفت، يوم " + saved2.day);
     b.addEventListener("click", function () {
+      // بنقطع كلام البوابة اللي شغال، وبعدين بنسلّم عليه وبنكمّل
       stopGate();
+      GATE_CANCEL = false;
       $choices.innerHTML = "";
       var sv = loadGame();
-      if (sv) return resumeGame(sv);
+      if (sv) { return resumeGame(sv); }
       // مفيش حفظ؟ يبقى نبدأ عادي
       preloadAll(); musicInit(); music("calm"); boot();
     });
