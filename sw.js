@@ -5,7 +5,7 @@
    - الصوت والمؤثرات والموسيقى: كاش أولاً (عشان التشغيل يبقى سريع وأوفلاين).
    - version.json: شبكة أولاً من غير كاش على الشبكة. */
 
-var VERSION = "1.9.0";
+var VERSION = "1.10.0";
 var CACHE = "mahal-v" + VERSION;
 var NET_TIMEOUT = 4000; // لو الشبكة ما ردّتش في 4 ثواني، نرجع للكاش
 
@@ -129,6 +129,16 @@ self.addEventListener("fetch", function (e) {
 
   // نفس الأصل بس
   if (url.origin !== self.location.origin) return;
+
+  // prices.json: شبكة دايماً، ومش بيتخزّن في الكاش أبداً
+  if (url.pathname.indexOf("prices.json") >= 0) {
+    e.respondWith(
+      fetch(req.url, { cache: "no-store" }).catch(function () {
+        return new Response("", { status: 504, headers: { "Content-Type": "application/json" } });
+      })
+    );
+    return;
+  }
 
   // version.json: شبكة أولاً، ولو فشلت ما نكسرش حاجة
   if (url.pathname.indexOf("version.json") >= 0) {

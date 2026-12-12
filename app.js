@@ -357,20 +357,25 @@ window.addEventListener("online", function () {
 
 /* ============ دفتر المحل ============ */
 function moneyWords(v) {
-  v = Math.max(0, Math.round(v / 10) * 10);
-  if (v < 10) return ["num_0"];
+  v = Math.max(0, Math.round(Number(v) || 0));
+  if (v === 0) return ["ver_0"];
+  if (v < 10) return ["ver_" + v];
   if (v < 100) {
-    var tens = Math.floor(v / 10) * 10;
-    return ["num_" + (v % 10 === 0 ? v : tens)];
+    var t = Math.floor(v / 10) * 10, u = v % 10;
+    var out = [t === 10 ? "num_10" : "num_" + t];
+    if (u) out.push("num_u" + u);
+    return out;
   }
-  var h = Math.floor(v / 100);
-  var rest = v - h * 100;
-  var out = ["num_h" + Math.min(h, 10)];
+  var h = Math.floor(v / 100), rest = v - h * 100;
+  var out2 = [h >= 10 ? "num_h10" : "num_h" + h];
   if (rest >= 10) {
-    var t = Math.floor(rest / 10) * 10;
-    out.push("num_w" + Math.min(t, 90));
+    var t2 = Math.floor(rest / 10) * 10, u2 = rest % 10;
+    out2.push("num_w" + t2);
+    if (u2) out2.push("num_u" + u2);
+  } else if (rest > 0) {
+    out2.push("num_u" + rest);
   }
-  return out;
+  return out2;
 }
 
 function notebookAnswer(which) {
@@ -381,7 +386,7 @@ function notebookAnswer(which) {
     var p = pSay(["nb_a_yesterday"]);
     if (last.rain) p = p.then(function(){ return pSay(["wx_rain"]); });
     if (last.over) p = p.then(function(){ return pSay(["c2_over_02"]); });
-    else p = p.then(function(){ return pSay(["c2_fair_02"]); });
+    else p = p.then(function(){ return pSay(["pr_fair_after"]); });
     p = p.then(function(){ return pSay(["e1_06"]); });
     if (last.rep >= 60) p = p.then(function(){ return pSay(["e1_rep_up"]); });
     else if (last.rep >= 40) p = p.then(function(){ return pSay(["e1_rep_same"]); });
@@ -645,6 +650,7 @@ var ECON_FIX = {
   over_markup: 1.30,
   discount: 0.90
 };
+var ECON_DATE = "2026-12-12";
 function itemPrice(id) { return ECON[id] || 0; }
 function basketPrice(ids) {
   var t = 0;
@@ -665,6 +671,116 @@ function recordPrice(who, amount) {
 /* بينطق سعر: سطر تمهيد + الأرقام + «جنيه» */
 function priceSay(leadId, amount) {
   return say([leadId].concat(moneyWords(amount)).concat(["egp"]));
+}
+
+/* ============ أسعار جديدة من النت ============ */
+var PRICES_URL = "prices.json";
+var PRICE_KEYS = { applied: "mahal_prices_applied", ignored: "mahal_prices_ignored" };
+var PRICES_CHECKED = false;
+var ITEM_NAME = {
+  bread_baladi: "it_bread", bread_fino: "it_bread", milk: "it_milk",
+  cheese_white: "it_cheese", tomato: "it_tomato", tea_40: "it_tea"
+};
+function priceStore(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }
+function priceStoreSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+
+function fetchPrices() {
+  if (TEST) return Promise.resolve(null);
+  return new Promise(function (res) {
+    var done = false;
+    function fin(v) { if (done) return; done = true; res(v); }
+    var ctrl = ("AbortController" in window) ? new AbortController() : null;
+    var t = setTimeout(function () { if (ctrl) try { ctrl.abort(); } catch (e) {} fin(null); }, 2000);
+    try {
+      fetch(PRICES_URL + "?t=" + Date.now(), ctrl ? { signal: ctrl.signal, cache: "no-store" } : { cache: "no-store" })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) {
+          clearTimeout(t);
+          if (!j || typeof j !== "object" || !j.date || !j.items || typeof j.items !== "object") return fin(null);
+          fin(j);
+        })
+        .catch(function () { clearTimeout(t); fin(null); });
+    } catch (e) { clearTimeout(t); fin(null); }
+  });
+}
+function priceDiff(items) {
+  var out = [];
+  Object.keys(items).forEach(function (k) {
+    if (ECON[k] === undefined) return;
+    var to = Number(items[k]);
+    if (!isFinite(to) || to <= 0) return;
+    if (Math.abs(to - Number(ECON[k])) > 0.001) out.push({ k: k, from: ECON[k], to: to });
+  });
+  return out;
+}
+function priceNotice(j) {
+  if (!j) return null;
+  if (j.date === ECON_DATE) return null;
+  if (priceStore(PRICE_KEYS.applied) === j.date) return null;
+  if (priceStore(PRICE_KEYS.ignored) === j.date) return null;
+  var changed = priceDiff(j.items);
+  var log = (j.changelog && j.changelog.length) ? j.changelog.slice(0, 2) : [];
+  if (!changed.length && !log.length) return null;
+  return { date: j.date, items: j.items, changed: changed, log: log };
+}
+function applyPrices(j) {
+  Object.keys(j.items).forEach(function (k) {
+    var v = Number(j.items[k]);
+    if (ECON[k] !== undefined && isFinite(v) && v > 0) ECON[k] = v;
+  });
+}
+function priceNoticeLine(n) {
+  var q = ["upd_prices_head"];
+  String(n.date).replace(/[^0-9]/g, "").split("").forEach(function (d) { q.push("ver_" + d); });
+  var said = 0;
+  n.changed.forEach(function (c) {
+    if (said >= 3) return;
+    var nm = ITEM_NAME[c.k];
+    if (!nm) return;
+    q.push(nm, "upd_became");
+    moneyWords(Math.round(c.to)).forEach(function (x) { q.push(x); });
+    q.push("egp");
+    said++;
+  });
+  if (!said || n.changed.length > said) q.push("upd_more");
+  return q;
+}
+function showPriceNotice(n) {
+  var q = priceNoticeLine(n);
+  if (n.log.length) q.push("upd_game_head");
+  return say(q).then(function () {
+    if (!n.log.length) return;
+    var ids = n.log.filter(function (x) { return LINES[x]; }).slice(0, 2);
+    if (ids.length) return say(ids);
+  }).then(function () {
+    return say(["upd_q"]);
+  }).then(function () {
+    return choose([
+      { label: "حدّث دلوقتي", value: "now" },
+      { label: "لاحقاً", value: "later" },
+      { label: "الغي", value: "ignore" }
+    ]);
+  }).then(function (v) {
+    if (v === "now") {
+      applyPrices(n);
+      priceStoreSet(PRICE_KEYS.applied, n.date);
+      return say(["upd_apply"]);
+    }
+    if (v === "ignore") {
+      priceStoreSet(PRICE_KEYS.ignored, n.date);
+      return say(["upd_ignore"]);
+    }
+    return say(["upd_later"]);
+  });
+}
+function priceGate() {
+  if (PRICES_CHECKED) return Promise.resolve();
+  PRICES_CHECKED = true;
+  return fetchPrices().then(function (j) {
+    var n = priceNotice(j);
+    if (!n) return;
+    return showPriceNotice(n);
+  }).catch(function () {});
 }
 
 /* ============ لوحة مفتوحة: اليوم يستنى ============ */
@@ -1445,7 +1561,7 @@ function customerSayed(){
     .then(function(){ return sfx("bag"); })
     .then(function(){ return sfx("drawer"); })
     .then(function(){ return sfx("coin"); })
-    .then(function(){ return say(["c1_05","c1_06","c1_07"]); })
+    .then(function(){ return say(["c1_05","pr_bag_done","c1_07"]); })
     .then(function(){
       var sp = fairPrice("sayed");
       S.money += sp; recordPrice("sayed", sp); updMeters();
@@ -1473,13 +1589,12 @@ function customerHuda(){
 }
 function hudaFair(){
   S.chargedOver=false;
-  curQueue=["c2_fair_"+TCODE[S.temper]];
-  say(curQueue)
+  say(["pr_fair_01"])
+    .then(function(){ return priceSay("pr_say_f", fairPrice("huda")); })
     .then(function(){ return sfx("bag"); })
     .then(function(){ return sfx("drawer"); })
     .then(function(){ return sfx("coin"); })
-    .then(function(){ return priceSay("pr_say_f", fairPrice("huda")); })
-    .then(function(){ return say(["c2_fair_01","c2_fair_02"]); })
+    .then(function(){ return say(["c2_fair_01","pr_fair_after"]); })
     .then(function(){
       S.money+=fairPrice("huda"); recordPrice("huda", fairPrice("huda")); S.rep+=8; updMeters();
       return sfx("chime_good");
@@ -1488,12 +1603,12 @@ function hudaFair(){
 }
 function hudaOver(){
   S.chargedOver=true;
-  curQueue=["c2_over_"+TCODE[S.temper]];
-  say(curQueue)
+  priceSay("pr_say_f", overPrice("huda"))
+    .then(function(){ return Promise.resolve(); })
     .then(function(){ return sfx("bag"); })
     .then(function(){ return sfx("drawer"); })
     .then(function(){ return sfx("coin"); })
-    .then(function(){ return say(["c2_over_01","c2_over_02"]); })
+    .then(function(){ return say(["pr_over_react","c2_over_02"]); })
     .then(function(){
       S.money+=overPrice("huda"); recordPrice("huda", overPrice("huda")); S.rep-=12; updMeters();
       return sfx("chime_bad");
@@ -2069,6 +2184,9 @@ function resumeGame(saved) {
 }
 
 function gate() {
+  return priceGate().then(gateBody).catch(gateBody);
+}
+function gateBody() {
   setScene("سوبر ماركت بالصوت");
   if (!TEST) { try { preloadAll(); } catch (e) {} }
   // أول فتحة بس: لو فيه لعبة محفوظة، بنكمّل من غير مقدمة
