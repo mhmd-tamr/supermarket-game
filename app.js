@@ -683,6 +683,9 @@ function recordPrice(who, amount) {
   saveGame();
 }
 /* بينطق سعر: سطر تمهيد + الأرقام + «جنيه» */
+function priceIds(leadId, amount) {
+  return [leadId].concat(moneyWords(amount)).concat(["egp"]);
+}
 function priceSay(leadId, amount) {
   return say([leadId].concat(moneyWords(amount)).concat(["egp"]));
 }
@@ -1190,7 +1193,8 @@ function say(ids) {
 
 /* حكي من غير ما يعدّي سطرين ورا بعض: كل جولة سطرين، وبعدهم ضغطة «كمّل» */
 function narr(parts, label){
-  var q = [].concat(parts).map(function(p){ return [].concat(p); });
+  var q = [].concat(parts).map(function(p){ return [].concat(p); })
+            .filter(function(p){ return p.length; });
   function step(){
     if(!q.length && !PENDING_SCENE) return Promise.resolve();
     var chunk=[], n=0;
@@ -1312,6 +1316,7 @@ function stopVoice(){
 function speakChoices(opts){
   CHOICE_GEN++; var gen = CHOICE_GEN;
   var p = say(["ch_lead"]);
+  if (opts.length > 1) p = p.then(function () { return say(["ver_" + opts.length]); });
   opts.forEach(function (o, i) {
     p = p.then(function () { if (gen !== CHOICE_GEN) return; return say(["ver_" + (i + 1)]); });
     p = p.then(function () {
@@ -1530,7 +1535,7 @@ function pickEgypt(){
     if (window.__dbg) window.__dbg.push("pickedEG");
     S.country="eg";
     curQueue=["w_08","w_09"];
-    return say(curQueue).then(function(){ return amb("amb_street"); }).then(createName);
+    return narr([["w_08"],["w_09"]]).then(function(){ return amb("amb_street"); }).then(createName);
   });
 }
 
@@ -1560,6 +1565,7 @@ function createName(){
     S.nameSlug = hit ? hit[1] : (S.gender==="m"?"gen_m":"gen_f");
     var vocab = hit ? ("voc_"+hit[1]) : "voc_gen_m";
     curQueue=[vocab,"n_03"];
+    // جولة واحدة: نطق الاسم بعد ما يتكتب
     return say(curQueue);
   }).then(createGender);
 }
@@ -1651,7 +1657,7 @@ function addEnergy(n) { S.energy = Math.max(0, Math.min(100, S.energy + n)); }
 /* ---------- الصبح: خمس نبضات ---------- */
 function morningBeats() {
   return amb("kitchen_cook_loop").then(function () { return sfx("alarm"); })
-    .then(function () { return say(["mn_01","mn_02"]); })
+    .then(function () { return narr([["mn_01","mn_02"]]); })
     .then(function () {
       return beat("bt_rise_q", [
         { l: "أقوم على طول", v: "now", say: "bt_rise_yes", do: function () { addEnergy(3); addRep(1); } },
@@ -1659,20 +1665,17 @@ function morningBeats() {
       ]);
     })
     .then(function () { return sfx("water"); })
-    .then(function () { return say(["mn_03"]); })
     .then(function () { return sfx("kitchen_cook"); })
-    .then(function () { return say(["mn_mom_cook"]); })
     .then(function () { return sfx("wardrobe"); })
     .then(function () { return sfx("fragrance"); })
-    .then(function () { return say(["mn_05"]); })
+    .then(function () { return narr([["mn_03"],["mn_mom_cook"],["mn_05"]]); })
     .then(function () {
       return beat("bt_dress_q", [
         { l: "قميص مكوي", v: "smart", say: "bt_dress_ok", do: function () { addRep(3); } },
         { l: "تيشرت", v: "casual", say: "bt_dress_meh", do: function () {} }
       ]);
     })
-    .then(function () { return say(["mn_06"]); })
-    .then(function () { return say(["mn_08"]); })
+    .then(function () { return narr([["mn_06"],["mn_08"]]); })
     .then(function () {
       return beat("bt_salam_q", [
         { l: "أبوك", v: "dad", say: "bt_salam_dad", do: function () { addFam(3); } },
@@ -1682,20 +1685,18 @@ function morningBeats() {
     .then(function () { return sfx("steps_wood"); })
     .then(function () { return ambStop("kitchen_cook_loop"); })
     .then(function () { return sfx("door_open"); })
-    .then(function () { return say(["mn_10"]); })
     .then(function () { return sfx("slippers"); })
-    .then(function () { return say(["mn_11"]); })
     .then(function () { return sfx("steps_gravel"); })
     .then(function () { return amb("outside_voices"); })
     .then(function () { return sfx("car_pass_by"); })
-    .then(function () { return say(["mn_12","mn_13"]); })
+    .then(function () { return narr([["mn_10"],["mn_11"],["mn_12","mn_13"]]); })
     .then(function () {
       return beat("bt_open_q", [
         { l: "أرفعها دلوقتي", v: "open", say: "bt_open_yes", sfx: "shutter", do: function () { addRep(2); } },
         { l: "أستنى شوية", v: "wait", say: "bt_open_wait", sfx: "shutter", do: function () { addRep(-2); } }
       ]);
     })
-    .then(function () { return say(["mn_14"]); })
+    .then(function () { return narr([["mn_14"]]); })
     .then(function () {
       return beat("bt_light_q", [
         { l: "أولّع النور كله", v: "all", say: "bt_light_all", sfx: "light_switch", do: function () { addRep(1); addMoney(-3); } },
@@ -1704,7 +1705,7 @@ function morningBeats() {
     })
     .then(function () { return sfx("car_horn"); })
     .then(function () { return sfx("chair"); })
-    .then(function () { return say(["mn_15"]); });
+    .then(function () { return narr([["mn_15"]]); });
 }
 
 function morningScene(){
@@ -1715,19 +1716,18 @@ function morningScene(){
 
 function dayOne(){
   S.day=1;
+  setScene("أول يوم");
   curQueue=[dayCounter(1)];
   say(curQueue)
     .then(morningScene)
-    .then(function(){ setScene("أول يوم"); curQueue=["d1_01","d1_02","d1_03"]; return narr([["d1_01"],["d1_02"],["d1_03"]]); })
-    .then(function(){ return amb("fridge"); })
-    .then(function(){ return amb("amb_shop"); })
-    .then(function(){ return say(["d1_04","d1_05"]); })
     .then(function(){
       var c = ageCat();
       var creditLine = c==="young" ? "d1_06a" : (c==="mid" ? "d1_06b" : "d1_06c");
       if (c==="young") { S.money -= 60; updMeters(); }
-      return say([creditLine,"d1_07"]);
+      return narr([["d1_01"],["d1_02"],["d1_03"],["d1_04"],["d1_05"],[creditLine],["d1_07"]]);
     })
+    .then(function(){ return amb("fridge"); })
+    .then(function(){ return amb("amb_shop"); })
     .then(weatherScene)
     .then(absenceCheck)
     .then(hiringScene)
@@ -1769,32 +1769,29 @@ function supplierResult(v){
 function customerSayed(){
   setScene("عمو سيد");
   curQueue=["c1_01"];
-  say(curQueue)
+  var sp = fairPrice("sayed");
+  narr([["c1_01"]])
     .then(function(){ return sfx("bell"); })
-    .then(function(){ return say([addrKey("sayed")]); })
-    .then(function(){ return say(["c1_02","c1_03"]); })
-    .then(function(){ return priceSay("pr_say", fairPrice("sayed")); })
+    .then(function(){ return narr([[addrKey("sayed")],["c1_02"],["c1_03"],
+                                   priceIds("pr_say", sp),
+                                   ["c1_05"],["pr_bag_done"],["c1_07"]]); })
     .then(function(){ return sfx("bag"); })
     .then(function(){ return sfx("drawer"); })
     .then(function(){ return sfx("coin"); })
-    .then(function(){ return say(["c1_05","pr_bag_done","c1_07"]); })
     .then(function(){
       var sp = fairPrice("sayed");
       S.money += sp; recordPrice("sayed", sp); updMeters();
-      if (S.flags.emp) return say(["emp_day_help"]).then(customerHuda);
+      if (S.flags.emp) return narr([["emp_day_help"]]).then(customerHuda);
       return customerHuda();
     });
 }
 function customerHuda(){
   setScene("أم خالد");
   curQueue=["c2_01"];
-  say(curQueue)
+  narr([["c2_01"]])
     .then(function(){ return sfx("bell"); })
-    .then(function(){ return say([addrKey("huda")]); })
-    .then(function(){ return say(["c2_02","c2_03","c2_q"]); })
-    .then(function(){ return say(["nt_price"]); })
     .then(function(){ return sfx("intuition"); })
-    .then(function(){ return say(["pr_huda_ask"]); })
+    .then(function(){ return narr([[addrKey("huda")],["c2_02"],["c2_03"],["c2_q"],["nt_price"],["pr_huda_ask"]]); })
     .then(function(){
       return choose([
         {label:fairPrice("huda") + " جنيه — نفس سعر عمو سيد",value:"fair"},
@@ -1805,28 +1802,27 @@ function customerHuda(){
 }
 function hudaFair(){
   S.chargedOver=false;
-  say(["pr_fair_01"])
-    .then(function(){ return priceSay("pr_say_f", fairPrice("huda")); })
+  var fp = fairPrice("huda");
+  narr([["pr_fair_01"], priceIds("pr_say_f", fp), ["c2_fair_01","pr_fair_after"]])
     .then(function(){ return sfx("bag"); })
     .then(function(){ return sfx("drawer"); })
     .then(function(){ return sfx("coin"); })
-    .then(function(){ return say(["c2_fair_01","pr_fair_after"]); })
     .then(function(){
-      S.money+=fairPrice("huda"); recordPrice("huda", fairPrice("huda")); S.rep+=8; updMeters();
+      S.money+=fp; recordPrice("huda", fp); S.rep+=8; updMeters();
       return sfx("chime_good");
     })
     .then(customerKarim);
 }
 function hudaOver(){
   S.chargedOver=true;
-  priceSay("pr_say_f", overPrice("huda"))
-    .then(function(){ return Promise.resolve(); })
+  var op = overPrice("huda");
+  priceSay("pr_say_f", op)
     .then(function(){ return sfx("bag"); })
     .then(function(){ return sfx("drawer"); })
     .then(function(){ return sfx("coin"); })
-    .then(function(){ return say(["pr_over_react","c2_over_02"]); })
+    .then(function(){ return narr([["pr_over_react"],["c2_over_02"]]); })
     .then(function(){
-      S.money+=overPrice("huda"); recordPrice("huda", overPrice("huda")); S.rep-=12; updMeters();
+      S.money+=op; recordPrice("huda", op); S.rep-=12; updMeters();
       return sfx("chime_bad");
     })
     .then(customerKarim);
@@ -1840,15 +1836,17 @@ function customerKarim(){
     ? ["c3_01","c3_02"]
     : ["c3_01","c3_fair_01","c3_fair_02","c3_fair_03"];
   curQueue=[intro[0]];
-  say([intro[0]])
-    .then(function(){ return sfx("bell"); })
-    .then(function(){ return say([addrKey("karim")]); })
-    .then(function(){ return say(intro.slice(1)); })
-    .then(function(){ if (over) return priceSay("pr_heard", hudaPaid); })
-    .then(function(){ if (over) return priceSay("pr_sayed_pays", sayedPaid).then(function(){ return say(["pr_sayed_long","pr_why"]); }); })
-    .then(function(){ return say(["nt_confront"]); })
+  var parts = [[intro[0]],[addrKey("karim")]];
+  if (over) {
+    parts.push(["c3_02"], priceIds("pr_heard", hudaPaid), priceIds("pr_sayed_pays", sayedPaid),
+               ["pr_sayed_long"],["pr_why"]);
+  } else {
+    parts.push(["c3_fair_01"],["c3_fair_02"],["c3_fair_03"]);
+  }
+  parts.push(["nt_confront"],["c3_inner"],["c3_q"]);
+  return sfx("bell")
     .then(function(){ return sfx("intuition"); })
-    .then(function(){ return say(["c3_inner","c3_q"]); })
+    .then(function(){ return narr(parts); })
     .then(function(){
       return choose([
         {label:"اعتذر وأقول الحق",value:"apol",say:"ch_17"},
@@ -1861,20 +1859,16 @@ function customerKarim(){
 function confrontResult(v){
   S.confronted=v;
   var pre={apol:"r1",lie:"r2",ignore:"r3"}[v];
+  var parts = [[pre+"_"+TCODE[S.temper]],[pre+"_01"],[pre+"_02"]];
+  if (pre !== "r1") parts.push([pre+"_03"]);   // r1_03 اتشال
   curQueue=[pre+"_"+TCODE[S.temper]];
-  say(curQueue)
-    .then(function(){
-      var lines = [pre+"_01", pre+"_02"];
-      if (pre !== "r1") lines.push(pre+"_03");   // r1_03 اتشال، مسار الاعتذار سطرين
-      return say(lines);
-    })
-    .then(function(){
-      if(v==="apol"){ S.rep+=10; S.flags.apologized=1; }
-      else if(v==="lie"){ S.rep-=15; }
-      else { S.rep-=8; }
-      S.rep=Math.max(0,Math.min(100,S.rep)); updMeters();
-      return endOfDayOne();
-    });
+  return narr(parts).then(function(){
+    if(v==="apol"){ S.rep+=10; S.flags.apologized=1; }
+    else if(v==="lie"){ S.rep-=15; }
+    else { S.rep-=8; }
+    S.rep=Math.max(0,Math.min(100,S.rep)); updMeters();
+    return endOfDayOne();
+  });
 }
 
 /* ===================== ٥. تقرير اليوم ===================== */
@@ -1901,11 +1895,10 @@ function endOfDayOne(){
   var chgPart = S.confronted==="apol" ? "e1_chg_fair"
               : (S.confronted==="lie" ? "e1_chg_lie"
               : (S.confronted==="ignore" ? "e1_chg_ign" : "e1_chg_over2"));
-  narr([["e1_01"],["e1_02"],moneyLine("money_sales", sales),moneyLine("money_cost", cost),
-        moneyPart,["e1_06"],[repPart],[chgPart]])
+  var moneyList = [].concat(moneyLine("money_sales", sales), moneyLine("money_cost", cost), moneyPart);
+  narr([["e1_01","e1_02"], moneyList, ["e1_06", repPart, chgPart, "e1_07", "e1_08", "e1_09", "e1_10"]])
     .then(smallWin)
     .then(function(){ return sfx("shutter"); })
-    .then(function(){ return narr([["e1_07"],["e1_08"],["e1_09"],["e1_10"]]); })
     .then(homeScene);
 }
 
@@ -1921,7 +1914,7 @@ function homeScene(){
   var bad = S.flags.reprimand || S.flags.cheatCaught;
   if (bad) {
     music("sad");
-    return say(["h_01","h_02"]).then(function(){ return reprimandScene(); });
+    return narr([["h_01","h_02"]]).then(function(){ return reprimandScene(); });
   }
   var warm = S.fam>=45;
   curQueue=["h_01","h_02"];
@@ -1938,16 +1931,13 @@ function reprimandScene(){
            : who==="self" ? "sc_01"
            : (S.gender==="m"?"sc_spouse":"sc_spouse_f");
   curQueue=[line];
-  say(curQueue)
+  var parts = [[line]];
+  if (loss) parts.push(["sc_loss_01"],["sc_loss_02"]);
+  parts.push(["sc_01"],["sc_02"],["sc_03"],["nt_home"]);
+  S.fam -= 18; S.fam = Math.max(0, S.fam); updMeters();
+  narr(parts)
     .then(function(){ return amb("home_cold"); })
-    .then(function(){ if(loss) return say(["sc_loss_01","sc_loss_02"]); })
-    .then(function(){ return say(["sc_01","sc_02"]); })
     .then(function(){ return sfx("chime_bad"); })
-    .then(function(){
-      S.fam -= 18; S.fam = Math.max(0, S.fam); updMeters();
-      return say(["sc_03"]);
-    })
-    .then(function(){ return say(["nt_home"]); })
     .then(function(){ return sfx("intuition"); })
     .then(function(){
       return choose([
@@ -1957,9 +1947,9 @@ function reprimandScene(){
       ]);
     })
     .then(function(v){
-      if (v==="apol"){ S.fam += 12; updMeters(); return say(["hr_truth_"+TCODE[S.temper]]); }
-      if (v==="excuse"){ S.fam -= 4; updMeters(); return say(["hr_hide_"+TCODE[S.temper]]); }
-      S.fam -= 8; updMeters(); return say(["sc_after_01"]);
+      if (v==="apol"){ S.fam += 12; updMeters(); return narr([["hr_truth_"+TCODE[S.temper]]]); }
+      if (v==="excuse"){ S.fam -= 4; updMeters(); return narr([["hr_hide_"+TCODE[S.temper]]]); }
+      S.fam -= 8; updMeters(); return narr([["sc_after_01"]]);
     })
     .then(function(){ return billsScene(); });
 }
@@ -1968,7 +1958,7 @@ function homeDialog(){
   var who=whoAsks();
   if(who==="self"){
     curQueue=["hf_self"];
-    say(curQueue).then(function(){ return choose([
+    narr([["hf_self"]]).then(function(){ return choose([
       {label:"اقعد مع نفسك وتفكر",value:"truth",say:"ch_23"},
       {label:"تجنّب التفكير ونام",value:"hide",say:"ch_24"},
       {label:"تكلّم مع حد في التليفون",value:"ask",say:"ch_25"}
@@ -1979,7 +1969,7 @@ function homeDialog(){
           : who==="mother" ? (S.gender==="m"?"hf_mother":"hf_mother_f")
           : (S.gender==="m"?"hf_spouse":"hf_spouse_f");
   curQueue=[ask];
-  say(curQueue).then(function(){ return say(["ha_01"]); })
+  narr([[ask],["ha_01"]])
     .then(function(){ return sfx("intuition"); })
     .then(function(){ return choose([
       {label:"أقول الحقيقة كاملة",value:"truth",say:"ch_26"},
@@ -1990,16 +1980,12 @@ function homeDialog(){
 function homeAnswer(v,who){
   var t=S.temper;
   curQueue=["hr_"+v+"_"+TCODE[t]];
-  say(curQueue)
-    .then(function(){
-      if(v==="truth"){ S.fam+=10; S.flags.familyHonest=1; return say(["hr_truth_r1","hr_truth_r2"]); }
-      if(v==="hide"){ S.fam-=10; return say(["hr_hide_r1","hr_hide_r2"]); }
-      S.fam+=6; return say(["hr_ask_r1","hr_ask_r2"]);
-    })
-    .then(function(){
-      S.fam=Math.max(0,Math.min(100,S.fam)); updMeters();
-      return billsScene();
-    });
+  if(v==="truth"){ S.fam+=10; S.flags.familyHonest=1; }
+  else if(v==="hide"){ S.fam-=10; }
+  else { S.fam+=6; }
+  S.fam=Math.max(0,Math.min(100,S.fam)); updMeters();
+  var pair = v==="truth" ? ["hr_truth_r1","hr_truth_r2"] : (v==="hide" ? ["hr_hide_r1","hr_hide_r2"] : ["hr_ask_r1","hr_ask_r2"]);
+  return narr([["hr_"+v+"_"+TCODE[t]], pair]).then(function(){ return billsScene(); });
 }
 
 /* ===================== ٧. مصاريف البيت ===================== */
@@ -2010,27 +1996,26 @@ function billsScene(){
   var catLine = cat==="young" ? (S.gender==="m"?"hm_young_m":"hm_young_f")
               : cat==="mid" ? "hm_parent" : "hm_old";
   var due = ECON_FIX.bills;
-  say(curQueue)
-    .then(function(){ return say([catLine]); })
+  return narr([["hm_01","hm_02"],[catLine]])
     .then(function(){
       if(S.money < due){
         S.fam-=12; S.money=Math.max(0,S.money-20); updMeters();
-        return say(["hm_broke"]).then(function(){ return nightScene(); });
+        return narr([["hm_broke"]]).then(function(){ return nightScene(); });
       }
-      return say(["nt_bills"]).then(function(){ return choose([
+      return narr([["nt_bills"]]).then(function(){ return choose([
         {label:"أدفع مصاريف البيت ("+due+" جنيه)",value:"pay",say:"ch_29"},
         {label:"أأجّل الدفع",value:"skip",say:"ch_30"}
       ]); }).then(function(v){
         if(v==="pay"){
           S.money-=due; S.fam+=10; S.flags.paidBills=1; updMeters();
-          return say(["hm_pay"]);
+          return narr([["hm_pay"]]);
         }
         S.fam-=8; updMeters();
-        return say(["hm_skip"]);
+        return narr([["hm_skip"]]);
       }).then(function(){
-        if(S.fam>=55) return say(["fam_up"]);
-        if(S.fam>=40) return say(["fam_same"]);
-        return say(["fam_down"]);
+        if(S.fam>=55) return narr([["fam_up"]]);
+        if(S.fam>=40) return narr([["fam_same"]]);
+        return narr([["fam_down"]]);
       }).then(nightScene);
     });
 }
@@ -2038,45 +2023,33 @@ function billsScene(){
 /* ===================== ٨. الليل ===================== */
 function nightRoutine(){
   setScene("الليل");
-  return say(["ev_01"])
-    .then(function(){ return sfx("door_open"); })
-    .then(function(){ return say(["ev_02"]); })
-    .then(function(){ return sfx("door_close"); })
-    .then(function(){ return say(["ev_03","ev_04"]); })
-    .then(function(){ return sfx("bell"); })
-    .then(function(){ return say(["ev_05"]); })
-    .then(function(){ return sfx("chair"); })
-    .then(function(){ return say(["ev_06"]); })
-    .then(function(){ return sfx("slippers"); })
-    .then(function(){ return say(["ev_07"]); })
-    .then(function(){ return sfx("steps"); })
-    .then(function(){ return say(["ev_08"]); })
-    .then(function(){ return sfx("room_open"); })
-    .then(function(){ return say(["ev_09"]); })
-    .then(function(){ return sfx("room_close"); })
-    .then(function(){ return say(["ev_10"]); })
-    .then(function(){ return sfx("bed"); })
-    .then(function(){ return say(["ev_11","ev_12"]); })
-    .then(function(){ return sfx("intuition"); })
-    .then(function(){ return say(["ev_13"]); })
-    .then(function(){ return sfx("light_switch"); })
-    .then(function(){ return say(["ev_14"]); });
+  return Promise.resolve();
 }
 
 function nightScene(){
   setScene("الليل");
   curQueue=["night_01"];
-  say(curQueue)
+  // الليل كله رجع زي ما كان، تلات مراحل، وكل جولة لحد خمس سطور
+  return sfx("door_open")
+    .then(function(){ return narr([["night_01","night_02","night_03"],
+                                  ["ev_01","ev_02","ev_03","ev_04","ev_05"]]); })
+    .then(function(){ return sfx("door_close"); })
+    .then(function(){ return sfx("bell"); })
+    .then(function(){ return sfx("chair"); })
+    .then(function(){ return narr([["ev_06","ev_07","ev_08"],["ev_09","ev_10"]]); })
+    .then(function(){ return sfx("slippers"); })
+    .then(function(){ return sfx("steps"); })
+    .then(function(){ return sfx("room_open"); })
+    .then(function(){ return narr([["ev_11","ev_12"],["ev_13","ev_14"]]); })
+    .then(function(){ return sfx("room_close"); })
+    .then(function(){ return sfx("bed"); })
+    .then(function(){ return sfx("light_switch"); })
     .then(function(){ return amb("tension"); })
-    .then(function(){ return say(["night_02","night_03"]); })
-    .then(nightRoutine)
     .then(function(){
       S.cal=addDays(S.cal,1);
       if(isBirthday(S.cal,S.birth)){
-        S.age+=1;
-        curQueue=["bd_01", S.age<=25?"bd_young":(S.age<=40?"bd_mid":"bd_old")];
-        updMeters();
-        return say(curQueue);
+        S.age+=1; updMeters();
+        return narr([["bd_01"],[S.age<=25?"bd_young":(S.age<=40?"bd_mid":"bd_old")]]);
       }
     })
     .then(dayTwo);
@@ -2090,14 +2063,13 @@ function dayTwo(){
   music("tense");
   curQueue=[dayCounter(2)];
   say(curQueue)
-    .then(function(){ setScene("اليوم التاني"); curQueue=["d2_01","d2_02","d2_03","d2_04"]; return narr([["d2_01"],["d2_02"],["d2_03"],["d2_04"]]); })
+    .then(function(){
+      setScene("اليوم التاني");
+      return narr([["d2_01"],["d2_02"],["d2_03"],["d2_04"],["d2_05"],["d2_06"],[addrKey("officer")],["d2_07"],["d2_08"],["nt_invest"]]);
+    })
     .then(function(){ return amb("amb_shop"); })
     .then(function(){ return sfx("intuition"); })
-    .then(function(){ return say(["d2_05","d2_06"]); })
     .then(function(){ return sfx("bell"); })
-    .then(function(){ return say([addrKey("officer")]); })
-    .then(function(){ return say(["d2_07","d2_08"]); })
-    .then(function(){ return say(["nt_invest"]); })
     .then(questionOne);
 }
 function questionOne(){
@@ -2112,9 +2084,9 @@ function questionOne(){
     })
     .then(function(v){
       if(v==="a"){
-        return say(["q1_a_ha","q1_a_01"]).then(function(){ S.invest+=1; return questionTwo(); });
+        return narr([["q1_a_ha","q1_a_01"]]).then(function(){ S.invest+=1; return questionTwo(); });
       }
-      return say(["q1_b_ha","q1_b_01","q1_b_02","q1_b_03"]).then(function(){ S.invest-=1; return questionTwo(); });
+      return narr([["q1_b_ha","q1_b_01"],["q1_b_02","q1_b_03"]]).then(function(){ S.invest-=1; return questionTwo(); });
     });
 }
 function questionTwo(){
@@ -2129,9 +2101,9 @@ function questionTwo(){
     })
     .then(function(v){
       if(v==="a"){
-        return say(["q2_a_ha","q2_a_01"]).then(function(){ S.invest+=1; return questionThree(); });
+        return narr([["q2_a_ha","q2_a_01"]]).then(function(){ S.invest+=1; return questionThree(); });
       }
-      return say(["q2_b_ha","q2_b_01"]).then(function(){ S.invest+=0; return questionThree(); });
+      return narr([["q2_b_ha","q2_b_01"]]).then(function(){ S.invest+=0; return questionThree(); });
     });
 }
 function questionThree(){
@@ -2146,9 +2118,9 @@ function questionThree(){
       ]);
     })
     .then(function(v){
-      if(v==="a"){ S.invest+=0; return say(["q3_a_ha","q3_a_01"]); }
-      if(v==="b"){ S.invest+=1; return say(["q3_b_ha","q3_b_01","q3_b_02"]); }
-      S.invest+=1; return say(["q3_c_ha","q3_c_01"]);
+      if(v==="a"){ S.invest+=0; return narr([["q3_a_ha","q3_a_01"]]); }
+      if(v==="b"){ S.invest+=1; return narr([["q3_b_ha","q3_b_01"],["q3_b_02"]]); }
+      S.invest+=1; return narr([["q3_c_ha","q3_c_01"]]);
     })
     .then(verdict);
 }
@@ -2157,23 +2129,26 @@ function verdict(){
   setScene("نتيجة التحقيق");
   var good = (S.invest >= 2) || (S.rep >= 65);
   curQueue=[good?"v_good_01":"v_bad_01"];
-  say(curQueue)
-    .then(function(){
-      if(good){ S.rep+=12; return say(["v_good_02","v_good_03"]); }
-      S.rep-=12; return say(["v_bad_02","v_bad_03"]);
-    })
-    .then(function(){
-      S.rep=Math.max(0,Math.min(100,S.rep));
-      S.energy=Math.max(10, S.energy-6);
-      updMeters();
-      return sfx(good?"chime_good":"chime_bad");
-    })
-    .then(nearMiss)
-    .then(function(){ return say(["z_01","z_02","z_03"]); })
+  var verdictIds = good ? ["v_good_01","v_good_02","v_good_03"] : ["v_bad_01","v_bad_02","v_bad_03"];
+  if(good){ S.rep+=12; } else { S.rep-=12; }
+  S.rep=Math.max(0,Math.min(100,S.rep));
+  S.energy=Math.max(10, S.energy-6);
+  updMeters();
+  var nm = null;
+  if (S.rep >= 55 && Math.random() < 0.5) nm = "nm_caught";
+  else if (S.fam >= 50 && Math.random() < 0.4) { S.rep += 2; updMeters(); nm = "nm_customer"; }
+  // تلات جولات: الحكم، اللي حصل، آخر اليوم
+  return sfx(good?"chime_good":"chime_bad")
     .then(function(){ return amb("tension"); })
-    .then(function(){ return say(["z_04","z_05","z_06"]); })
-    .then(approachLine)
+    .then(function(){ return narr([verdictIds, nm ? [nm] : [], ["z_01","z_02","z_03"],
+                                 ["z_04","z_05","z_06"], approachIds()]); })
     .then(dayLoopIntro);
+}
+function approachIds(){
+  var p = Math.min(1, (S.money / GOAL) * 0.6 + (S.rep / 100) * 0.4);
+  if (p >= 0.7) return ["ap_close"];
+  if (p >= 0.35) return ["ap_mid"];
+  return ["ap_far"];
 }
 
 /* ===================== ١٠. حلقة الأيام ===================== */
@@ -2207,16 +2182,19 @@ function enterDay(fromResume){
   curQueue=[dayCounter(S.day)];
   (fromResume ? Promise.resolve() : say(curQueue))
     .then(morningScene)
-    .then(function(){ setScene("يوم "+S.day); curQueue=["lp_01"]; return say(curQueue); })
-    .then(function(){ return amb("fridge"); })
+    .then(function(){ setScene("يوم "+S.day); curQueue=["lp_01"]; return amb("fridge"); })
     .then(function(){ return amb("amb_shop"); })
-    .then(weatherScene)
     .then(function(){
-      // موسم
-      var m=S.cal.m, s=null;
-      if(m===9) s="sea_school";
-      else if(m===6||m===7||m===8) s="sea_summer";
-      if(s) return say([s+"_01", s+"_02"]);
+      var w = weatherOf(S.day);
+      S.flags.weather = w;
+      var wid = w==="rain" ? "wx_rain" : (w==="heat" ? "wx_heat" : "wx_clear");
+      var m=S.cal.m, sea=null;
+      if(m===9) sea="sea_school";
+      else if(m===6||m===7||m===8) sea="sea_summer";
+      var parts=[["lp_01"],[wid]];
+      if(sea) parts.push([sea+"_01"],[sea+"_02"]);
+      if(w==="rain") return amb("rain").then(function(){ return narr(parts); });
+      return narr(parts);
     })
     .then(function(){
       return beat("bt_shelf_q", [
@@ -2335,25 +2313,25 @@ function loopHome(){
     : who==="father" ? (S.gender==="m"?"hf_father":"hf_father_f")
     : who==="mother" ? (S.gender==="m"?"hf_mother":"hf_mother_f")
     : (S.gender==="m"?"hf_spouse":"hf_spouse_f");
-  return say([ask,"ha_01"]).then(function(){
+  return narr([[ask],["ha_01"]]).then(function(){
     return choose([
       {label:"أقول الحقيقة",value:"truth",say:"ch_43"},
       {label:"أخفي وأقول الدنيا ماشية",value:"hide",say:"ch_44"}
     ]);
   }).then(function(v){
-    if(v==="truth"){ S.fam+=6; updMeters(); return say(["hr_truth_"+TCODE[S.temper],"hr_truth_r1","hr_truth_r2"]); }
-    S.fam-=6; updMeters(); return say(["hr_hide_"+TCODE[S.temper],"hr_hide_r1","hr_hide_r2"]);
+    if(v==="truth"){ S.fam+=6; updMeters(); return narr([["hr_truth_"+TCODE[S.temper]],["hr_truth_r1","hr_truth_r2"]]); }
+    S.fam-=6; updMeters(); return narr([["hr_hide_"+TCODE[S.temper]],["hr_hide_r1","hr_hide_r2"]]);
   });
 }
 function loopBills(){
   var due=ECON_FIX.bills;
-  if(S.money<due){ S.fam-=8; S.money=Math.max(0,S.money-15); updMeters(); return say(["hm_broke"]); }
+  if(S.money<due){ S.fam-=8; S.money=Math.max(0,S.money-15); updMeters(); return narr([["hm_broke"]]); }
   return choose([
     {label:"أدفع مصاريف البيت",value:"pay",say:"ch_29"},
     {label:"أأجل",value:"skip",say:"ch_46"}
   ]).then(function(v){
-    if(v==="pay"){ S.money-=due; S.fam+=8; updMeters(); return say(["hm_pay","fam_up"]); }
-    S.fam-=6; updMeters(); return say(["hm_skip","fam_down"]);
+    if(v==="pay"){ S.money-=due; S.fam+=8; updMeters(); return narr([["hm_pay","fam_up"]]); }
+    S.fam-=6; updMeters(); return narr([["hm_skip","fam_down"]]);
   });
 }
 
