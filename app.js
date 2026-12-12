@@ -4101,7 +4101,13 @@ function versionNotice() {
   if (NOTICE_DONE) return Promise.resolve(false);
   NOTICE_DONE = true;
   if (TEST && !NOTES_TEST) return Promise.resolve(false);
-  var seen = seenVersion() || NOTES_BASE;
+  // أول تشغيل: مفيش نسخة شافها قبل كده ومفيش حفظ.
+  // مفيش «الجديد في النسخة» قبل ما اللاعب يسمع أول سطر في اللعبة.
+  var seen0 = seenVersion();
+  var hasSave = false;
+  try { hasSave = !!localStorage.getItem(SAVE_KEY); } catch (e) {}
+  if (!NOTES_TEST && !seen0 && !hasSave) { markVersion(); return Promise.resolve(false); }
+  var seen = seen0 || NOTES_BASE;
   var items = VERSION_NOTES.filter(function (e) { return NOTES_TEST || newer(e.v, seen); });
   if (!items.length) { markVersion(); return Promise.resolve(false); }
   var last = items[items.length - 1].v;
