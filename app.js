@@ -2521,14 +2521,10 @@ function gateBody() {
     b.textContent = "كمّل من حيث وقفت";
     b.setAttribute("aria-label", "كمّل اللعبة من حيث وقفت، يوم " + saved2.day);
     b.addEventListener("click", function () {
-      // بنقطع كلام البوابة اللي شغال، وبعدين بنسلّم عليه وبنكمّل
       stopGate();
-      GATE_CANCEL = false;
       $choices.innerHTML = "";
       var sv = loadGame();
-      if (sv) {
-        return say(["gate_resume"]).then(function () { return resumeGame(sv); });
-      }
+      if (sv) return resumeGame(sv);
       // مفيش حفظ؟ يبقى نبدأ عادي
       preloadAll(); musicInit(); music("calm"); boot();
     });
