@@ -576,6 +576,7 @@ function saveSettings() {
 
 /* ============ لوحة مفتوحة: اليوم يستنى ============ */
 var PANEL_DEPTH = 0, PANEL_WAIT = [];
+var PENDING_CHOICE = null;   // الاختيار اللي على الشاشة دلوقتي، عشان اللوحة ترجّعه
 function panelHold() { PANEL_DEPTH++; }
 function panelRelease() {
   PANEL_DEPTH = Math.max(0, PANEL_DEPTH - 1);
@@ -593,7 +594,12 @@ function openPanel(sceneFn, afterFn) {
   var done = false;
   function end() {
     if (done) return; done = true;
+    var waiting = PANEL_WAIT.length > 0;
     panelRelease();
+    // فيه اختيار كان على الشاشة: بنرجّعه مكانه، مش بنروح لشاشة البداية
+    if (PENDING_CHOICE) { try { PENDING_CHOICE(); } catch (e) {} return; }
+    // فيه حاجة مستنية القفل: هتكمّل لوحدها
+    if (waiting) return;
     if (afterFn) { try { afterFn(); } catch (e) {} }
   }
   var p;
@@ -629,8 +635,11 @@ function loadGame() {
     return j;
   } catch (e) { return null; }
 }
-function clearSave() {
+/* المسح مش بيحصل غير لما حد يطلبه بصراحة: clearSave(true) */
+function clearSave(confirmed) {
+  if (confirmed !== true) return false;
   try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
+  return true;
 }
 
 /* يطبّق الإعدادات على التشغيل */
@@ -687,7 +696,8 @@ function settingsScene() {
               y.type = "button"; y.textContent = "أيوة، امسح كل حاجة";
               y.setAttribute("aria-label", "أيوة، امسح كل التقدم وابدأ من الأول");
               y.addEventListener("click", function () {
-                clearSave();
+                PENDING_CHOICE = null;
+                clearSave(true);
                 S = newState(); S.started = true;
                 $choices.innerHTML = "";
                 pSay(["rs_restart_ok"]).then(gate);
@@ -904,27 +914,35 @@ function updMeters(){
 function choose(opts){
   if(window.__dbg)window.__dbg.push("choose:"+opts.length+":"+$scene.textContent);
   return panelFree().then(function(){ return new Promise(function(resolve){
-    $choices.innerHTML=""; $choices.setAttribute("aria-label","الاختيارات المتاحة");
-    opts.forEach(function(o,i){
-      var b=document.createElement("button");
-      b.type="button"; b.textContent=(i+1)+". "+o.label;
-      b.setAttribute("aria-label","اختيار "+(i+1)+": "+o.label);
-      b.addEventListener("click",function(){ if(window.__dbg)window.__dbg.push("click"+i); $choices.innerHTML=""; announce("اخترت: "+o.label); resolve(o.value); });
-      $choices.appendChild(b);
-    });
-    var f=$choices.querySelector("button"); if(f) f.focus();
-    announce(opts.length+" اختيارات متاحة.");
+    function render(){
+      $choices.innerHTML=""; $choices.setAttribute("aria-label","الاختيارات المتاحة");
+      opts.forEach(function(o,i){
+        var b=document.createElement("button");
+        b.type="button"; b.textContent=(i+1)+". "+o.label;
+        b.setAttribute("aria-label","اختيار "+(i+1)+": "+o.label);
+        b.addEventListener("click",function(){ if(window.__dbg)window.__dbg.push("click"+i); $choices.innerHTML=""; PENDING_CHOICE=null; announce("اخترت: "+o.label); resolve(o.value); });
+        $choices.appendChild(b);
+      });
+      var f=$choices.querySelector("button"); if(f) f.focus();
+      announce(opts.length+" اختيارات متاحة.");
+    }
+    PENDING_CHOICE = render;
+    render();
   }); });
 }
 function nextBtn(label){
   if(window.__dbg)window.__dbg.push("nextBtn:"+(label||""));
   return panelFree().then(function(){ return new Promise(function(resolve){
-    $choices.innerHTML="";
-    var b=document.createElement("button");
-    b.type="button"; b.textContent=label||"كمّل";
-    b.setAttribute("aria-label",label||"كمّل للخطوة اللي بعدها");
-    b.addEventListener("click",function(){ $choices.innerHTML=""; resolve(true); });
-    $choices.appendChild(b); b.focus();
+    function render(){
+      $choices.innerHTML="";
+      var b=document.createElement("button");
+      b.type="button"; b.textContent=label||"كمّل";
+      b.setAttribute("aria-label",label||"كمّل للخطوة اللي بعدها");
+      b.addEventListener("click",function(){ $choices.innerHTML=""; PENDING_CHOICE=null; resolve(true); });
+      $choices.appendChild(b); b.focus();
+    }
+    PENDING_CHOICE = render;
+    render();
   }); });
 }
 function askText(label, placeholder, suggestions) {
@@ -1810,6 +1828,13 @@ function resumeDay() {
   return say(q).then(function () { return loopDay(); });
 }
 
+function resumeGame(saved) {
+  S = saved; S.started = true;
+  updMeters(); applySettings();
+  if (!TEST) { try { musicInit(); } catch (e) {} music(S.rep >= 55 ? "warm" : (S.rep >= 35 ? "calm" : "sad")); }
+  return resumeDay();
+}
+
 function gate() {
   setScene("سوبر ماركت بالصوت");
   if (!TEST) { try { preloadAll(); } catch (e) {} }
@@ -1817,19 +1842,28 @@ function gate() {
   if (!RESUME_TRIED) {
     RESUME_TRIED = true;
     var saved = loadGame();
-    if (saved) {
-      S = saved; S.started = true;
-      updMeters(); applySettings();
-      if (!TEST) { try { musicInit(); } catch (e) {} music(S.rep >= 55 ? "warm" : (S.rep >= 35 ? "calm" : "sad")); }
-      return resumeDay();
-    }
+    if (saved) return resumeGame(saved);
   }
   $narr.textContent = "لعبة سوبر ماركت صوتية. كلها بالسمع.";
   $choices.innerHTML = "";
+  var saved2 = loadGame();
   var b = document.createElement("button");
-  b.type = "button"; b.textContent = "ابدأ اللعبة";
-  b.setAttribute("aria-label", "ابدأ اللعبة");
-  b.addEventListener("click", function () { $choices.innerHTML = ""; clearSave(); preloadAll(); musicInit(); music("calm"); boot(); });
+  b.type = "button";
+  if (saved2) {
+    b.textContent = "كمّل من حيث وقفت";
+    b.setAttribute("aria-label", "كمّل اللعبة من حيث وقفت، يوم " + saved2.day);
+    b.addEventListener("click", function () {
+      $choices.innerHTML = "";
+      var sv = loadGame();
+      if (sv) return resumeGame(sv);
+      // مفيش حفظ؟ يبقى نبدأ عادي
+      preloadAll(); musicInit(); music("calm"); boot();
+    });
+  } else {
+    b.textContent = "ابدأ اللعبة";
+    b.setAttribute("aria-label", "ابدأ اللعبة");
+    b.addEventListener("click", function () { $choices.innerHTML = ""; preloadAll(); musicInit(); music("calm"); boot(); });
+  }
   $choices.appendChild(b);
   var ab = document.createElement("button");
   ab.type = "button"; ab.textContent = "عن اللعبة";
