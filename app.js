@@ -2019,7 +2019,7 @@ function customerHuda(){
   return narr([["c2_01"]])
     .then(function(){ return sfx("bell"); })
     .then(function(){ return sfx("intuition"); })
-    .then(function(){ return narr([[addrKey("huda")],["in_huda_1"],["hd_month_01"],["c2_03"],["c2_q"],["nt_price"],["pr_huda_ask"]]); })
+    .then(function(){ return narr([[addrKey("huda")],["in_huda_1"],["hd_month_01"],["hd_month_02b"],["c2_03"],["c2_q"],["nt_price"],["pr_huda_ask"]]); })
     .then(function(){
       return choose([
         {label:fairPrice("huda") + " جنيه — نفس سعر عمو سيد",value:"fair",
