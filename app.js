@@ -12,36 +12,36 @@ var AUDIO_EXT = [".mp3", ".wav", ".ogg", ".m4a"];
    ============================================================================ */
 var SFX_DIR = "sfx/";
 var SFX = {
-  bell:           { f: "bell.mp3",           g: 1.00, d: "جرس باب المحل" },
-  bag:            { f: "bag.mp3",            g: 0.85, d: "شنطة بلاستيك والبضاعة بتتحط فيها" },
-  drawer:         { f: "drawer.mp3",         g: 0.90, d: "درج الكاشير بيفتح" },
-  coin:           { f: "coin.mp3",           g: 0.80, d: "عملات بتقع في الدرج" },
-  shutter:        { f: "shutter.mp3",        g: 0.95, d: "شيشة المحل بتطلع وبتنزل" },
-  key:            { f: "key.mp3",            g: 0.75, d: "مفتاح بيتقفل" },
-  steps:          { f: "steps.mp3",          g: 0.70, d: "خطاوي على الأسفلت" },
-  intuition:      { f: "intuition.mp3",      g: 0.60, d: "لمسة داخلية هادية قبل القرار" },
-  tension:        { f: "tension.mp3",        g: 0.60, d: "توتر خفيف" },
-  chime_good:     { f: "chime_good.mp3",     g: 0.75, d: "تأكيد كويس" },
-  chime_bad:      { f: "chime_bad.mp3",      g: 0.75, d: "تأكيد وحش" },
-  amb_shop:       { f: "amb_shop.mp3",       g: 0.45, d: "خلفية جوّه المحل، ثابتة" },
-  amb_street:     { f: "amb_street.mp3",     g: 0.50, d: "خلفية الشارع، ثابتة" },
-  fridge:         { f: "fridge.mp3",         g: 0.35, d: "همهمة التلاجة، ثابتة" },
-  rain:           { f: "rain.mp3",           g: 0.45, d: "مطرة" },
-  home_warm:      { f: "home_warm.mp3",      g: 0.50, d: "جو البيت الدافي" },
-  home_cold:      { f: "home_cold.mp3",      g: 0.50, d: "جو البيت البارد" },
-  alarm:          { f: "alarm.mp3",          g: 0.90, d: "منبه الصبح" },
-  water:          { f: "water.mp3",          g: 0.60, d: "مية من الحنفية" },
-  wardrobe:       { f: "wardrobe.mp3",       g: 0.65, d: "باب الدولاب" },
-  fragrance:      { f: "fragrance.mp3",      g: 0.50, d: "بخة برفان" },
-  door_open:      { f: "door_open.mp3",      g: 0.80, d: "باب بيت بيفتح" },
-  door_close:     { f: "door_close.mp3",     g: 0.80, d: "باب بيت بيتقفل" },
-  slippers:       { f: "slippers.mp3",       g: 0.50, d: "شبشب على البلاط" },
-  chair:          { f: "chair.mp3",          g: 0.60, d: "كرسي بيتسحب" },
-  room_open:      { f: "room_open.mp3",      g: 0.70, d: "باب أوضة بيفتح" },
-  room_close:     { f: "room_close.mp3",     g: 0.70, d: "باب أوضة بيتقفل" },
-  bed:            { f: "bed.mp3",            g: 0.55, d: "سرير" },
-  light_switch:   { f: "light_switch.mp3",   g: 0.70, d: "زرار النور" },
-  outside_voices: { f: "outside_voices.mp3", g: 0.45, d: "أصوات ناس من بعيد" }
+  bell: { f: "bell.mp3", g: 1.00, d: "جرس باب المحل" },
+  bag: { f: "bag.mp3", g: 0.90, d: "شنطة بلاستيك والبضاعة بتتحط فيها" },
+  drawer: { f: "drawer.mp3", g: 0.95, d: "درج الكاشير بيفتح" },
+  coin: { f: "coin.mp3", g: 0.85, d: "عملات بتقع في الدرج" },
+  shutter: { f: "shutter.mp3", g: 0.95, d: "شيشة المحل بتطلع وبتنزل" },
+  key: { f: "key.mp3", g: 0.80, d: "مفتاح بيتقفل" },
+  steps: { f: "steps.mp3", g: 0.75, d: "خطاوي على الأسفلت" },
+  intuition: { f: "intuition.mp3", g: 0.65, d: "لمسة داخلية هادية قبل القرار" },
+  tension: { f: "tension.mp3", g: 0.65, d: "توتر خفيف" },
+  chime_good: { f: "chime_good.mp3", g: 0.80, d: "تأكيد كويس" },
+  chime_bad: { f: "chime_bad.mp3", g: 0.80, d: "تأكيد وحش" },
+  amb_shop: { f: "amb_shop.mp3", g: 0.32, d: "خلفية جوّه المحل، ثابتة" },
+  amb_street: { f: "amb_street.mp3", g: 0.35, d: "خلفية الشارع، ثابتة" },
+  fridge: { f: "fridge.mp3", g: 0.25, d: "همهمة التلاجة، ثابتة" },
+  rain: { f: "rain.mp3", g: 0.30, d: "مطرة" },
+  home_warm: { f: "home_warm.mp3", g: 0.40, d: "جو البيت الدافي" },
+  home_cold: { f: "home_cold.mp3", g: 0.40, d: "جو البيت البارد" },
+  alarm: { f: "alarm.mp3", g: 0.95, d: "منبه الصبح" },
+  water: { f: "water.mp3", g: 0.70, d: "مية من الحنفية" },
+  wardrobe: { f: "wardrobe.mp3", g: 0.75, d: "باب الدولاب" },
+  fragrance: { f: "fragrance.mp3", g: 0.55, d: "بخة برفان" },
+  door_open: { f: "door_open.mp3", g: 0.85, d: "باب بيت بيفتح" },
+  door_close: { f: "door_close.mp3", g: 0.85, d: "باب بيت بيتقفل" },
+  slippers: { f: "slippers.mp3", g: 0.55, d: "شبشب على البلاط" },
+  chair: { f: "chair.mp3", g: 0.70, d: "كرسي بيتسحب" },
+  room_open: { f: "room_open.mp3", g: 0.80, d: "باب أوضة بيفتح" },
+  room_close: { f: "room_close.mp3", g: 0.80, d: "باب أوضة بيتقفل" },
+  bed: { f: "bed.mp3", g: 0.65, d: "سرير" },
+  light_switch: { f: "light_switch.mp3", g: 0.80, d: "زرار النور" },
+  outside_voices: { f: "outside_voices.mp3", g: 0.35, d: "أصوات ناس من بعيد" }
 };
 var SFX_NAMES = Object.keys(SFX);
 function sfxFile(name) { var e = SFX[name]; return SFX_DIR + (e ? e.f : name + ".mp3"); }
@@ -65,7 +65,7 @@ var S = newState();
 function newState() {
   return { country:"eg", name:"", nameSlug:"", gender:"m", temper:"hadi", age:25, energy:95,
     birth:{m:0,d:0}, cal:{y:2026,m:9,d:1}, day:1,
-    money:200, rep:50, fam:55, priceMemory:{}, flags:{},
+    money:(typeof ECON_FIX!=="undefined"?ECON_FIX.start_money:200), rep:50, fam:55, priceMemory:{}, flags:{},
     chargedOver:false, confronted:"", invest:0, log:[], dayLog:[], started:false };
 }
 var rate = 1.0, lastSound = null, curQueue = [], stopFlag = false;
@@ -610,6 +610,61 @@ var SET = (function () {
 
 function saveSettings() {
   try { localStorage.setItem(SET_KEY, JSON.stringify(SET)); } catch (e) {}
+}
+
+/* ============================================================================
+   جدول الاقتصاد — المصدر الوحيد لكل سعر في اللعبة.
+   أسعار التجزئة بالجنيه. الباك الحقيقي بيتحط هنا وبس؛ مفيش رقم سعر مكتوب
+   في أي مشهد. لو غيّرت رقم هنا، كل حاجة بتتغير معاه: سعر البيع، الفاتورة،
+   اليومية، مصاريف البيت.
+   ============================================================================ */
+var ECON = {
+  bread_baladi: 2.00, bread_fino: 2.00, milk: 54.00, milk_loose: 33.00, eggs: 128.00,
+  cheese_white: 56.00, cheese_loose: 141.00, cheese_romy: 544.00, ghee: 113.00,
+  rice: 37.00, sugar: 34.00, oil_sunflower: 111.00, oil_corn: 132.00,
+  tea_arosa: 52.00, tea_40: 11.00, pasta: 24.00, pasta_loose: 28.00,
+  tomato_paste: 32.00, flour: 28.00, fava: 64.00, lentils: 70.00,
+  tomato: 25.00, potato: 29.00, onion: 22.00,
+  water: 11.00, pepsi: 30.00, cola: 32.00, chips: 10.00, biscuit: 2.00,
+  persil: 80.00, soap: 14.00, cigs_cleopatra: 48.00, cig_single: 2.40
+};
+/* سلّة عمو سيد وسلّة أم خالد — أسماء الأصناف بس، السعر بيتحسب من الجدول */
+var BASKET = {
+  sayed: ["bread_baladi", "milk", "tea_40"],
+  huda:  ["bread_baladi", "cheese_white", "tomato"],
+  day:   ["bread_baladi", "milk", "cheese_white", "tomato"]
+};
+var ECON_FIX = {
+  start_money: 300,
+  bills: 120,
+  day_cost: 60,
+  wage_mid: 150,
+  wage_high: 220,
+  tip: 3,
+  rush: 50,
+  over_markup: 1.30,
+  discount: 0.90
+};
+function itemPrice(id) { return ECON[id] || 0; }
+function basketPrice(ids) {
+  var t = 0;
+  (ids || []).forEach(function (i) { t += itemPrice(i); });
+  return t;
+}
+function roundPrice(v) { return Math.max(1, Math.round(v)); }
+function fairPrice(who) { return roundPrice(basketPrice(BASKET[who])); }
+function overPrice(who) { return roundPrice(fairPrice(who) * ECON_FIX.over_markup); }
+function daySale() { return roundPrice(basketPrice(BASKET.day)); }
+/* بيسجّل السعر اللي الزبون دفعه فعلاً، بعد أي خصم أو فصال */
+function recordPrice(who, amount) {
+  if (!S.priceMemory) S.priceMemory = {};
+  S.priceMemory[who] = amount;
+  S.lastPrice = { who: who, amount: amount };
+  saveGame();
+}
+/* بينطق سعر: سطر تمهيد + الأرقام + «جنيه» */
+function priceSay(leadId, amount) {
+  return say([leadId].concat(moneyWords(amount)).concat(["egp"]));
 }
 
 /* ============ لوحة مفتوحة: اليوم يستنى ============ */
@@ -1386,13 +1441,14 @@ function customerSayed(){
     .then(function(){ return say([addrKey("sayed")]); })
     .then(function(){ return say(["c1_02","c1_03"]); })
     .then(function(){ return sfx("intuition"); })
-    .then(function(){ return say(["c1_04"]); })
+    .then(function(){ return priceSay("pr_say", fairPrice("sayed")); })
     .then(function(){ return sfx("bag"); })
     .then(function(){ return sfx("drawer"); })
     .then(function(){ return sfx("coin"); })
     .then(function(){ return say(["c1_05","c1_06","c1_07"]); })
     .then(function(){
-      S.money += 10; S.priceMemory["sayed"]=10; updMeters();
+      var sp = fairPrice("sayed");
+      S.money += sp; recordPrice("sayed", sp); updMeters();
       if (S.flags.emp) return say(["emp_day_help"]).then(customerHuda);
       return customerHuda();
     });
@@ -1409,8 +1465,8 @@ function customerHuda(){
     .then(function(){ return say(["c2_04"]); })
     .then(function(){
       return choose([
-        {label:"عشرة جنيه — نفس سعر عمو سيد",value:"fair"},
-        {label:"خمستاشر جنيه — تزوّد عليها",value:"over"}
+        {label:fairPrice("huda") + " جنيه — نفس سعر عمو سيد",value:"fair"},
+        {label:overPrice("huda") + " جنيه — تزوّد عليها",value:"over"}
       ]);
     })
     .then(function(v){ return v==="fair" ? hudaFair() : hudaOver(); });
@@ -1422,9 +1478,10 @@ function hudaFair(){
     .then(function(){ return sfx("bag"); })
     .then(function(){ return sfx("drawer"); })
     .then(function(){ return sfx("coin"); })
+    .then(function(){ return priceSay("pr_say_f", fairPrice("huda")); })
     .then(function(){ return say(["c2_fair_01","c2_fair_02"]); })
     .then(function(){
-      S.money+=10; S.rep+=8; S.priceMemory["huda"]=10; updMeters();
+      S.money+=fairPrice("huda"); recordPrice("huda", fairPrice("huda")); S.rep+=8; updMeters();
       return sfx("chime_good");
     })
     .then(customerKarim);
@@ -1438,21 +1495,26 @@ function hudaOver(){
     .then(function(){ return sfx("coin"); })
     .then(function(){ return say(["c2_over_01","c2_over_02"]); })
     .then(function(){
-      S.money+=15; S.rep-=12; S.priceMemory["huda"]=15; updMeters();
+      S.money+=overPrice("huda"); recordPrice("huda", overPrice("huda")); S.rep-=12; updMeters();
       return sfx("chime_bad");
     })
     .then(customerKarim);
 }
 function customerKarim(){
   setScene("كريم");
-  var intro = S.chargedOver
-    ? ["c3_01","c3_02","c3_03","c3_04","c3_05"]
+  var hudaPaid = (S.priceMemory && S.priceMemory.huda) || fairPrice("huda");
+  var sayedPaid = (S.priceMemory && S.priceMemory.sayed) || fairPrice("sayed");
+  var over = hudaPaid > sayedPaid;
+  var intro = over
+    ? ["c3_01","c3_02"]
     : ["c3_01","c3_fair_01","c3_fair_02","c3_fair_03"];
   curQueue=[intro[0]];
   say([intro[0]])
     .then(function(){ return sfx("bell"); })
     .then(function(){ return say([addrKey("karim")]); })
     .then(function(){ return say(intro.slice(1)); })
+    .then(function(){ if (over) return priceSay("pr_heard", hudaPaid); })
+    .then(function(){ if (over) return say(["c3_04","pr_why"]); })
     .then(function(){ return say(["nt_confront"]); })
     .then(function(){ return sfx("intuition"); })
     .then(function(){ return say(["c3_inner","c3_q"]); })
@@ -1493,8 +1555,8 @@ function endOfDayOne(){
   music(S.rep >= 50 ? "warm" : "sad");
   S.dayLog.push({day:S.day,over:S.chargedOver,rep:S.rep,rain:S.flags.weather==="rain"});
   setScene("تقرير اليوم");
-  var sales = S.priceMemory.sayed + S.priceMemory.huda;
-  var cost = 30;
+  var sales = (S.priceMemory.sayed || 0) + (S.priceMemory.huda || 0);
+  var cost = ECON_FIX.day_cost;
   var profit = sales - cost;
   curQueue=["e1_01","e1_02"];
   say(curQueue)
@@ -1625,7 +1687,7 @@ function billsScene(){
   var cat=ageCat();
   var catLine = cat==="young" ? (S.gender==="m"?"hm_young_m":"hm_young_f")
               : cat==="mid" ? "hm_parent" : "hm_old";
-  var due = 70;
+  var due = ECON_FIX.bills;
   say(curQueue)
     .then(function(){ return say([catLine]); })
     .then(function(){
@@ -1861,8 +1923,8 @@ function loopDay(){
     .then(function(v){
       var eb = Math.round(Math.max(0, S.energy-50)*0.45);
       var line;
-      if(v==="fair"){ S.money+=95+eb; S.rep+=4; line="lp_fair"; }
-      else { S.money+=115+eb; S.rep-=6; line="lp_over"; }
+      if(v==="fair"){ S.money+=daySale()+eb; S.rep+=4; line="lp_fair"; }
+      else { S.money+=roundPrice(daySale()*ECON_FIX.over_markup)+eb; S.rep-=6; line="lp_over"; }
       // البيع نفسه: شنطة، درج، فلوس — وبعدين الكلام عن البيع
       return sfx("bag")
         .then(function(){ return sfx("drawer"); })
@@ -1955,7 +2017,7 @@ function loopHome(){
   });
 }
 function loopBills(){
-  var due=70;
+  var due=ECON_FIX.bills;
   if(S.money<due){ S.fam-=8; S.money=Math.max(0,S.money-15); updMeters(); return say(["hm_broke"]); }
   return choose([
     {label:"أدفع مصاريف البيت",value:"pay"},
