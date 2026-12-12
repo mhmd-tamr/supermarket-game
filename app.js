@@ -2463,8 +2463,8 @@ var GATE_SPOKE = false, GATE_SPEAKING = false, ON_GATE = false;
 var GATE_TRIES = 0, GATE_REPAINT = false, GATE_CANCEL = false;
 function openingLines() {
   // راجع يكمّل؟ سطر تاني خالص، من غير «اضغط أي زرار تبدأ»
-  // لو فيه لعبة محفوظة، البوابة بتسكت، والضغطة هي اللي بتقول «رجعنا» مرة واحدة
-  return loadGame() ? [] : ["gate_hello2", "gate_opts"];
+  // البوابة بتتكلم دايمًا على التحميل: «رجعنا» لو فيه حفظ، أو الترحيب لو جديد
+  return loadGame() ? ["gate_resume"] : ["gate_hello2", "gate_opts"];
 }
 /* كلام البوابة: بيتقطع في أي لحظة من غير ما يتكلم فوق اللعبة */
 function sayGate(ids) {
@@ -2505,7 +2505,7 @@ function gateSpeak() {
 });
 function resumeDay() {
   setScene("يوم " + S.day);
-  var q = ["gate_resume", "rs_open", "rs_day"];
+  var q = ["rs_open", "rs_day"];
   if (S.day <= 10) { q.push(dayCounter(S.day)); }
   else { String(S.day).split("").forEach(function (d) { q.push("ver_" + d); }); }
   q.push("rs_money");
