@@ -1962,9 +1962,35 @@ function customerSayed(){
     .then(function(){
       var sp = fairPrice("sayed");
       S.money += sp; recordPrice("sayed", sp); updMeters();
-      if (S.flags.emp) return narr([["emp_day_help"]]).then(customerHuda);
-      return customerHuda();
+      return sayedTea();
     });
+}
+/* الشاي اللي على الدفتر: بيترجع بكرة، والهدية مابترجعش */
+function sayedTea(){
+  if (!S.flags) S.flags = {};
+  return narr([["sd_tea_ask"]]).then(function(){
+    return choose([
+      {label:"أسجّله في الدفتر", value:"credit", say:"ch_47"},
+      {label:"أقوله كاش", value:"cash", say:"ch_48"},
+      {label:"أديله الشاي هدية", value:"gift", say:"ch_49"}
+    ]);
+  }).then(function(v){
+    var tea = itemPrice("tea_40");
+    if (v === "credit") {
+      S.flags.tab = tea; S.rep += 6;
+      return narr([["sd_tea_credit"],["in_tab_1"]]);
+    }
+    if (v === "cash") {
+      S.money += tea;
+      return say(["sd_tea_cash"]);
+    }
+    S.money -= tea; S.rep += 2; S.flags.gaveTea = 1;
+    return say(["sd_tea_gift"]);
+  }).then(function(){
+    S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
+    if (S.flags.emp) return narr([["emp_day_help"]]).then(customerHuda);
+    return customerHuda();
+  });
 }
 function customerHuda(){
   setScene("أم خالد");
@@ -1994,7 +2020,7 @@ function hudaFair(){
       S.money+=fp; recordPrice("huda", fp); S.rep+=8; updMeters();
       return sfx("chime_good");
     })
-    .then(customerKarim);
+    .then(hudaCheese);
 }
 function hudaOver(){
   S.chargedOver=true;
@@ -2008,7 +2034,34 @@ function hudaOver(){
       S.money+=op; recordPrice("huda", op); S.rep-=12; updMeters();
       return sfx("chime_bad");
     })
-    .then(customerKarim);
+    .then(hudaCheese);
+}
+/* الجبنة اللي في إيدها دلوقتي: تبديل، ولا إنكار، ولا فلوس ترجع */
+function hudaCheese(){
+  if (!S.flags) S.flags = {};
+  setScene("أم خالد");
+  return narr([["hd_ret_ask"]]).then(function(){
+    return choose([
+      {label:"أبدّلها بواحدة تانية", value:"swap", say:"ch_50"},
+      {label:"أقولها مش من عندي", value:"deny", say:"ch_51"},
+      {label:"أرجّع لها الفلوس", value:"refund", say:"ch_52"}
+    ]);
+  }).then(function(v){
+    var cost = itemPrice("cheese_white");
+    if (v === "swap") {
+      S.money -= cost; S.rep += 6;
+      return narr([["hd_ret_swap"],["in_cheese_1"]]);
+    }
+    if (v === "deny") {
+      S.rep -= 8; S.flags.deniedCheese = 1;
+      return say(["hd_ret_deny"]);
+    }
+    S.money -= cost; S.rep += 2;
+    return narr([["hd_ret_refund"],["in_cheese_1"]]);
+  }).then(function(){
+    S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
+    return customerKarim();
+  });
 }
 function customerKarim(){
   setScene("كريم");
@@ -2050,6 +2103,21 @@ function confrontResult(v){
     else if(v==="lie"){ S.rep-=15; }
     else { S.rep-=8; }
     S.rep=Math.max(0,Math.min(100,S.rep)); updMeters();
+    return karimPromise();
+  });
+}
+/* الوعد: بكرة بيبقى له وزن */
+function karimPromise(){
+  if (!S.flags) S.flags = {};
+  return narr([["kr_prom_q"]]).then(function(){
+    return choose([
+      {label:"أوعدك", value:"yes", say:"ch_53"},
+      {label:"مش هوعد بحاجة", value:"no", say:"ch_54"}
+    ]);
+  }).then(function(v){
+    if (v === "yes") { S.flags.promise = 1; S.rep += 4; S.rep=Math.max(0,Math.min(100,S.rep)); updMeters(); return say(["kr_prom_yes"]); }
+    return say(["kr_prom_no"]);
+  }).then(function(){
     return endOfDayOne();
   });
 }
@@ -2362,8 +2430,17 @@ function enterDay(fromResume){
   updMeters();
   saveGame();
   music(S.rep >= 55 ? "warm" : (S.rep >= 35 ? "calm" : "sad"));
+  // اللي على الدفتر بيرجع أول الصبح، قبل أي حاجة
+  var pre = Promise.resolve();
+  if (S.flags && S.flags.tab > 0) {
+    var owed = S.flags.tab;
+    pre = narr([["tab_back"],["tab_inner"]]).then(function(){
+      S.money += owed; S.flags.tab = 0; S.rep += 4;
+      S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
+    });
+  }
   curQueue=[dayCounter(S.day)];
-  (fromResume ? Promise.resolve() : say(curQueue))
+  return pre.then(function(){ return (fromResume ? Promise.resolve() : say(curQueue)); })
     .then(morningScene)
     .then(function(){ setScene("يوم "+S.day); curQueue=["lp_01"]; return amb("fridge"); })
     .then(function(){ return amb("amb_shop"); })
@@ -2417,7 +2494,22 @@ function enterDay(fromResume){
       return sfx("bag")
         .then(function(){ return sfx("drawer"); })
         .then(function(){ return sfx("coin"); })
-        .then(function(){ return say([line]); });
+        .then(function(){ return say([line]); })
+        .then(function(){
+          // الوعد: لو وعد، السعر العالي بيكسره في نفس اليوم
+          if (!S.flags || !S.flags.promise) return null;
+          if (v === "over") {
+            S.flags.promise = 0; S.rep -= 10;
+            S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
+            return narr([["prom_broken"]]);
+          }
+          if (!S.flags.promiseKept) {
+            S.flags.promiseKept = 1; S.rep += 4;
+            S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
+            return say(["prom_kept"]);
+          }
+          return null;
+        });
     })
     .then(function(){
       return beat("bt_haggle_q", [
