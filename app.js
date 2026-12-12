@@ -589,18 +589,23 @@ function panelFree() {
   return new Promise(function (r) { PANEL_WAIT.push(r); });
 }
 /* بيفتح لوحة، وبيسيبها الأول قبل ما يكمّل. مفيش لوحة بتتقفل من غير إطلاق. */
+/* اللي بيحصل لما أي لوحة تقفل */
+function panelClosed(afterFn) {
+  var waiting = PANEL_WAIT.length > 0;
+  panelRelease();
+  // فيه اختيار كان على الشاشة: بنرجّعه مكانه، مش بنروح لشاشة البداية
+  if (PENDING_CHOICE) { try { PENDING_CHOICE(); } catch (e) {} return; }
+  // فيه حاجة مستنية القفل: هتكمّل لوحدها
+  if (waiting) return;
+  if (afterFn) { try { afterFn(); } catch (e) {} }
+}
+
 function openPanel(sceneFn, afterFn) {
   panelHold();
   var done = false;
   function end() {
     if (done) return; done = true;
-    var waiting = PANEL_WAIT.length > 0;
-    panelRelease();
-    // فيه اختيار كان على الشاشة: بنرجّعه مكانه، مش بنروح لشاشة البداية
-    if (PENDING_CHOICE) { try { PENDING_CHOICE(); } catch (e) {} return; }
-    // فيه حاجة مستنية القفل: هتكمّل لوحدها
-    if (waiting) return;
-    if (afterFn) { try { afterFn(); } catch (e) {} }
+    panelClosed(afterFn);
   }
   var p;
   try { p = sceneFn(); } catch (e) { end(); throw e; }
@@ -987,10 +992,18 @@ function isBirthday(c,b){ return b.m && c.m===b.m && c.d===b.d; }
 function ageBand(a){ if(a<=25)return "y"; if(a<=40)return "m"; return "o"; }
 function addrKey(who){ return "ad_"+who+"_"+ageBand(S.age)+(S.gender==="m"?"m":"f"); }
 function ageCat(){ if(S.age<=25)return "young"; if(S.age<=40)return "mid"; return "old"; }
-var logOpen=false;
+var logOpen=false, logHeld=false;
 function toggleLog(){
-  logOpen=!logOpen;
-  if(!logOpen){ $choices.innerHTML=""; return; }
+  if(!logOpen){
+    // مفيش فتح سجل فوق لوحة تانية
+    if(PANEL_DEPTH>0) return;
+    logOpen=true; logHeld=true; panelHold();
+  } else {
+    logOpen=false;
+    $choices.innerHTML="";
+    if(logHeld){ logHeld=false; panelClosed(); }
+    return;
+  }
   $choices.innerHTML="";
   var h=document.createElement("h3"); h.textContent="آخر الأصوات"; $choices.appendChild(h);
   var ul=document.createElement("ul"); ul.id="log";
@@ -1000,7 +1013,7 @@ function toggleLog(){
   $choices.appendChild(ul);
   var b=document.createElement("button"); b.type="button"; b.textContent="اقفل السجل";
   b.setAttribute("aria-label","إغلاق سجل الأصوات");
-  b.addEventListener("click",function(){ logOpen=false; $choices.innerHTML=""; });
+  b.addEventListener("click",function(){ toggleLog(); });
   $choices.appendChild(b); b.focus();
 }
 document.getElementById("b-repeat").addEventListener("click",function(){
