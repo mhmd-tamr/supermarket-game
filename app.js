@@ -738,13 +738,15 @@ function hiringScene() {
 function candidateScene() {
   var ask = S.money >= 150 ? "emp_ask_high" : "emp_ask_mid";
   var want = S.money >= 150 ? 150 : 100;
+  var off = Math.round(want * 0.8 / 10) * 10;   // رقم الفصال الوحيد، والسطر بيقول ١٢٠
   return say([ask]).then(function () { return say(["emp_inner"]); })
     .then(function () {
-      return choose([
-        { label: "أفاصل معاه", value: "nego" },
-        { label: "أوافق على طول", value: "ok" },
-        { label: "أرفض", value: "no" }
-      ]);
+      // الفصال بيتعرض بس لما الرقم اللي هيسمعه (مية وعشرين) هو نفسه اللي هيتخصم
+      var opts = [];
+      if (off === 120) opts.push({ label: "أفاصل معاه", value: "nego" });
+      opts.push({ label: "أوافق على طول", value: "ok" });
+      opts.push({ label: "أرفض", value: "no" });
+      return choose(opts);
     }).then(function (v) {
       if (v === "no") return say(["emp_hire_no"]);
       if (v === "ok") {
@@ -752,7 +754,7 @@ function candidateScene() {
         S.money -= want; S.flags.emp = 1; updMeters();
         return say(["emp_accept", "emp_hire_ok"]);
       }
-      var off = Math.round(want * 0.8 / 10) * 10;
+      if (off !== 120) return say(["emp_hire_no"]);   // مفيش فصال برقم غير اللي اتقال
       if (S.money < off) return say(["emp_cant_afford", "emp_hire_no"]);
       return say(["emp_negotiate"]).then(function () {
         if (Math.random() < 0.55) {
@@ -894,6 +896,11 @@ var ECON_FIX = {
   car_price: 2500
 };
 var ECON_DATE = "2026-12-12";
+/* قيمة اللي ناقص في جرد تاني يوم: نفس بضاعة المحل ونفس أسعاره.
+   تلات علب شاي + تلات علب جبنة + لبنة. لو الأسعار اتغيرت، الرقم بيتغير معاها. */
+function stockShortValue() {
+  return 3 * ECON.tea_arosa + 3 * ECON.cheese_loose + 1 * ECON.milk;
+}
 function itemPrice(id) { return ECON[id] || 0; }
 function basketPrice(ids) {
   var t = 0;
@@ -1443,7 +1450,7 @@ var GOAL = 1200;          // هدف المحل الكبير
 function smallWin() {
   musicBit("mx_win");
   var r = Math.random();
-  if (r < 0.18) { S.money += 5;  updMeters(); return say(["rw_tip"]); }
+  if (r < 0.18) { S.money += 1;  updMeters(); return say(["rw_tip"]); }   // السطر بيقول جنيه، فجنيه
   if (r < 0.30) { S.money += 40; S.rep += 3; updMeters(); return say(["rw_rush"]); }
   if (r < 0.42) { S.rep += 4; updMeters(); return say([isPresent("sayed") ? "rw_gift" : "rw_gift2"]); }
   return say(["rw_quiet"]);
@@ -1539,7 +1546,7 @@ function speak(id, gen) {
     });
   }
   lastSound = { type: "line", id: id };
-  if (S && S.log) { S.log.push(id); if (S.log.length > 12) S.log.shift(); }
+  if (S && S.log) { S.log.push(id); if (S.log.length > 10) S.log.shift(); }   // i_05 بيقول آخر عشرة
   if (!BANK[id]) { makeSlot(id); }   // مفيش سлот؟ بنعمله، مش بنسيب السطر يتقال كنص
   return playSlot(id, false).then(function (ok) {
     SPEAKING--; duckIdle();
@@ -2949,7 +2956,15 @@ function dayTwo(){
       return sfx("bell");
     })
     .then(function(){
-      return narr([["d2_01"],["d2_02"],["d2_03"],["d2_04"],["d2_05"],["d2_06"],[addrKey("officer")],["d2_07"],["d2_08"],["nt_invest"]]);
+      return narr([["d2_01"],["d2_02"],["d2_03"]])
+        .then(function () {
+          // d2_04 كان بيقول «حوالي مية جنيه» والبضاعة الناقصة بأسعار المحل ٦٣٣.
+          // بقى الرقم بيتقال من نفس الجدول اللي المحل بيبيع بيه.
+          return priceSay("money_loss", stockShortValue());
+        })
+        .then(function () {
+          return narr([["d2_05"],["d2_06"],[addrKey("officer")],["d2_07"],["d2_08"],["nt_invest"]]);
+        });
     })
     .then(function(){ return amb("amb_shop"); })
     .then(function(){ return sfx("intuition"); })
