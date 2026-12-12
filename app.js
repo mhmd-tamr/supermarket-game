@@ -79,7 +79,7 @@ function newState() {
     chargedOver:false, confronted:"", invest:0, log:[], dayLog:[], started:false };
 }
 var rate = 1.0, lastSound = null, curQueue = [], stopFlag = false;
-var SKIP_TOKEN = 0, SPEAKING = 0, CUR_EL = null;
+var SKIP_TOKEN = 0, SPEAKING = 0, CUR_EL = null, CUR_FIN = null;
 var AUDIO_OK = false;
 var TEST = /[?&]test=1/.test(location.search);
 var REAL = /[?&]real=1/.test(location.search);
@@ -176,6 +176,7 @@ function playSlot(id, isSfx) {
     var guard;
     function fin(ok) {
       if (done) return; done = true;
+      if (CUR_FIN === fin) CUR_FIN = null;
       el.removeEventListener("ended", onEnd);
       el.removeEventListener("error", onErr);
       clearTimeout(guard);
@@ -188,7 +189,8 @@ function playSlot(id, isSfx) {
     el.playbackRate = rate;
     el.volume = isSfx ? Math.min(1, SET.sfx * (slot.gain === undefined ? 1 : slot.gain)) : SET.voice;
     try { el.currentTime = 0; } catch (e) {}
-    guard = setTimeout(function () { fin(true); }, 45000);
+    CUR_FIN = fin;
+    guard = setTimeout(function () { fin(true); }, 15000);
     var p;
     try { p = el.play(); } catch (e) { fin(false); return; }
     if (p && p.then) p.then(function () { AUDIO_OK = true; }, function () { AUDIO_OK = false; });
@@ -1110,6 +1112,7 @@ function wait(ms) { if (TEST) ms = 0; return new Promise(function (r) { setTimeo
 function lineText(id) { var L = LINES[id]; return L ? L.t : ""; }
 
 function speak(id, gen) {
+  touchAct();
   if (gen !== undefined && gen !== SKIP_TOKEN) { return Promise.resolve(); }
   SPEAKING++;
   var T0=Date.now();
@@ -1146,6 +1149,7 @@ function speak(id, gen) {
 /* خلفية بتلف: بتشتغل وترجع على طول، مش بتستنى تخلص */
 var AMB = {};
 function amb(name) {
+  touchAct(); touchSfx();
   if (stopFlag) return Promise.resolve();
   if (!SET.amb) return Promise.resolve();
   var e = SFX[name];
@@ -1168,6 +1172,7 @@ function ambStop(name) {
 }
 
 function sfx(name) {
+  touchAct(); touchSfx();
   if (stopFlag) return Promise.resolve();
   if (!SET.amb && (name === "amb_shop" || name === "amb_street" || name === "rain")) return Promise.resolve();
   lastSound = { type: "sfx", id: name };
@@ -1304,6 +1309,29 @@ function setScene(t){
   // التركيز مايفضلش على الصفحة نفسها بعد قرار
   if (document.activeElement === document.body && $scene.focus) { try { $scene.focus(); } catch (e) {} }
 }
+var LAST_ACT = Date.now(), LAST_SFX = Date.now(), WD_SHOWN = false;
+function touchAct(){ LAST_ACT = Date.now(); WD_SHOWN = false; }
+function touchSfx(){ LAST_SFX = Date.now(); WD_SHOWN = false; }
+function watchdog(){
+  if (PANEL_DEPTH > 0 || ON_GATE || logOpen) return;
+  if (SPEAKING > 0 || CHOICE_READING) return;
+  if ($choices.querySelector("button") || $choices.querySelector("input")) return;
+  // السكوت اللي بيوجع هو سكوت كل حاجة: مفيش كلام ومفيش صوت مكان
+  if (Date.now() - Math.max(LAST_ACT, LAST_SFX) < 4000) return;
+  if (WD_SHOWN) return;
+  WD_SHOWN = true;
+  if (window.__wd) window.__wd.push(document.getElementById("scene").textContent);
+  say(["wd_wait"]);
+  var b = document.createElement("button");
+  b.type = "button"; b.textContent = "كمّل";
+  b.setAttribute("aria-label", "كمّل");
+  b.addEventListener("click", function(){
+    $choices.innerHTML = ""; SKIP_TOKEN++; touchAct();
+    if (PENDING_CHOICE) { try { PENDING_CHOICE(); } catch (e) {} }
+  });
+  $choices.appendChild(b); b.focus();
+}
+setInterval(watchdog, 700);
 function announce(m){ $status.textContent=""; setTimeout(function(){ $status.textContent=m; },30); }
 function repWord(v){ if(v>=75)return "عالية"; if(v>=55)return "كويسة"; if(v>=40)return "متوسطة"; if(v>=25)return "ضعيفة"; return "وحشة"; }
 function repId(v){ if(v>=75)return "rep_high"; if(v>=55)return "rep_ok"; if(v>=40)return "rep_mid"; if(v>=25)return "rep_low"; return "rep_bad"; }
@@ -1349,10 +1377,15 @@ function speakLabel(text){
 var CHOICE_GEN = 0;
 /* بيوقف الصوت الشغال في اللحظة دي */
 function stopVoice(){
-  try { if (CUR_EL) { CUR_EL.pause(); CUR_EL.dispatchEvent(new Event("ended")); } } catch (e) {}
+  // بنقفل السطر الشغال من جوه نفسه، عشان اللي مستني مايفضلش مستني للأبد
+  try { if (CUR_FIN) { CUR_FIN(true); } } catch (e) {}
+  try { if (CUR_EL) { CUR_EL.pause(); } } catch (e) {}
 }
+var CHOICE_READING = false, READ_GEN = 0;
 function speakChoices(opts){
   CHOICE_GEN++; var gen = CHOICE_GEN;
+  READ_GEN++; var rgen = READ_GEN;
+  CHOICE_READING = true;
   var p = say(["ch_lead"]);
   if (opts.length > 1) p = p.then(function () { return say(["ver_" + opts.length]); });
   opts.forEach(function (o, i) {
@@ -1364,7 +1397,8 @@ function speakChoices(opts){
       return sid ? say([sid]) : speakLabel(o.label);
     });
   });
-  return p;
+  return p.then(function(){ if (rgen === READ_GEN) CHOICE_READING = false; },
+                function(){ if (rgen === READ_GEN) CHOICE_READING = false; });
 }
 function choose(opts){
   if(window.__dbg)window.__dbg.push("choose:"+opts.length+":"+$scene.textContent);
@@ -1378,7 +1412,7 @@ function choose(opts){
         b.type="button"; b.textContent=(i+1)+". "+o.label;
         b.setAttribute("aria-label","اختيار "+(i+1)+": "+o.label);
         b.addEventListener("click",function(){
-          if (SPEAKING > 0) { CHOICE_GEN++; SKIP_TOKEN++; stopVoice(); if(window.__dbg)window.__dbg.push("hurry"); return; }
+          if (CHOICE_READING) { CHOICE_GEN++; SKIP_TOKEN++; stopVoice(); CHOICE_READING=false; if(window.__dbg)window.__dbg.push("hurry"); return; }
           if(window.__dbg)window.__dbg.push("click"+i); CHOICE_GEN++; stopVoice(); $choices.innerHTML=""; PENDING_CHOICE=null; announce("اخترت: "+o.label); var sid=o.say||LABEL_SAY[o.label];
           var conf = o.ids && o.ids.length ? say(["ch_pick"].concat(o.ids))
                    : (sid ? say(["ch_pick", sid]) : say(["ch_pick"]));
@@ -1401,7 +1435,7 @@ function nextBtn(label){
       b.type="button"; b.textContent=label||"كمّل";
       b.setAttribute("aria-label",label||"كمّل للخطوة اللي بعدها");
       b.addEventListener("click",function(){
-        if (SPEAKING > 0) { SKIP_TOKEN++; stopVoice(); return; }   // استعجال الأول
+        if (CHOICE_READING) { SKIP_TOKEN++; stopVoice(); return; }   // استعجال الأول
         $choices.innerHTML=""; PENDING_CHOICE=null; resolve(true);
       });
       $choices.appendChild(b); b.focus();
@@ -1980,7 +2014,7 @@ function reprimandScene(){
   var parts = [[line]];
   if (loss) parts.push(["sc_loss_01"],["sc_loss_02"]);
   parts.push(["sc_01"],["sc_02"],["sc_03"],["nt_home"]);
-  S.fam -= 18; S.fam = Math.max(0, S.fam); updMeters();
+  addFam(-18); updMeters();
   narr(parts)
     .then(function(){ return amb("home_cold"); })
     .then(function(){ return sfx("chime_bad"); })
@@ -1993,9 +2027,9 @@ function reprimandScene(){
       ]);
     })
     .then(function(v){
-      if (v==="apol"){ S.fam += 12; updMeters(); return narr([["hr_truth_"+TCODE[S.temper]]]); }
-      if (v==="excuse"){ S.fam -= 4; updMeters(); return narr([["hr_hide_"+TCODE[S.temper]]]); }
-      S.fam -= 8; updMeters(); return narr([["sc_after_01"]]);
+      if (v==="apol"){ addFam(12); updMeters(); return narr([["hr_truth_"+TCODE[S.temper]]]); }
+      if (v==="excuse"){ addFam(-4); updMeters(); return narr([["hr_hide_"+TCODE[S.temper]]]); }
+      addFam(-8); updMeters(); return narr([["sc_after_01"]]);
     })
     .then(function(){ return billsScene(); });
 }
@@ -2026,9 +2060,9 @@ function homeDialog(){
 function homeAnswer(v,who){
   var t=S.temper;
   curQueue=["hr_"+v+"_"+TCODE[t]];
-  if(v==="truth"){ S.fam+=10; S.flags.familyHonest=1; }
-  else if(v==="hide"){ S.fam-=10; }
-  else { S.fam+=6; }
+  if(v==="truth"){ addFam(10); S.flags.familyHonest=1; }
+  else if(v==="hide"){ addFam(-10); }
+  else { addFam(6); }
   S.fam=Math.max(0,Math.min(100,S.fam)); updMeters();
   var pair = v==="truth" ? ["hr_truth_r1","hr_truth_r2"] : (v==="hide" ? ["hr_hide_r1","hr_hide_r2"] : ["hr_ask_r1","hr_ask_r2"]);
   return narr([["hr_"+v+"_"+TCODE[t]], pair]).then(function(){ return billsScene(); });
@@ -2045,7 +2079,7 @@ function billsScene(){
   return narr([["hm_01","hm_02"],[catLine]])
     .then(function(){
       if(S.money < due){
-        S.fam-=12; S.money=Math.max(0,S.money-20); updMeters();
+        addFam(-12); S.money=Math.max(0,S.money-20); updMeters();
         return narr([["hm_broke"]]).then(function(){ return nightScene(); });
       }
       return narr([["nt_bills"]]).then(function(){ return choose([
@@ -2053,10 +2087,10 @@ function billsScene(){
         {label:"أأجّل الدفع",value:"skip",say:"ch_30"}
       ]); }).then(function(v){
         if(v==="pay"){
-          S.money-=due; S.fam+=10; S.flags.paidBills=1; updMeters();
+          S.money-=due; addFam(10); S.flags.paidBills=1; updMeters();
           return narr([["hm_pay"]]);
         }
-        S.fam-=8; updMeters();
+        addFam(-8); updMeters();
         return narr([["hm_skip"]]);
       }).then(function(){
         if(S.fam>=55) return narr([["fam_up"]]);
@@ -2340,7 +2374,11 @@ function enterDay(fromResume){
     .then(function(){ return loopHome(); })
     .then(function(){ return say(["lp_bills"]); })
     .then(function(){ return loopBills(); })
-    .then(function(){ saveGame(); })
+    .then(function(){
+      S.dayLog.push({day:S.day, over:S.chargedOver, rep:S.rep, rain:S.flags.weather==="rain"});
+      if (S.dayLog.length > 60) S.dayLog.shift();
+      saveGame();
+    })
     .then(function(){
       return choose([
         {label:"أكمّل يوم كمان",value:"more",say:"ch_42"},
@@ -2365,19 +2403,19 @@ function loopHome(){
       {label:"أخفي وأقول الدنيا ماشية",value:"hide",say:"ch_44"}
     ]);
   }).then(function(v){
-    if(v==="truth"){ S.fam+=6; updMeters(); return narr([["hr_truth_"+TCODE[S.temper]],["hr_truth_r1","hr_truth_r2"]]); }
-    S.fam-=6; updMeters(); return narr([["hr_hide_"+TCODE[S.temper]],["hr_hide_r1","hr_hide_r2"]]);
+    if(v==="truth"){ addFam(6); updMeters(); return narr([["hr_truth_"+TCODE[S.temper]],["hr_truth_r1","hr_truth_r2"]]); }
+    addFam(-6); updMeters(); return narr([["hr_hide_"+TCODE[S.temper]],["hr_hide_r1","hr_hide_r2"]]);
   });
 }
 function loopBills(){
   var due=ECON_FIX.bills;
-  if(S.money<due){ S.fam-=8; S.money=Math.max(0,S.money-15); updMeters(); return narr([["hm_broke"]]); }
+  if(S.money<due){ addFam(-8); S.money=Math.max(0,S.money-15); updMeters(); return narr([["hm_broke"]]); }
   return choose([
     {label:"أدفع مصاريف البيت",value:"pay",say:"ch_29"},
     {label:"أأجل",value:"skip",say:"ch_46"}
   ]).then(function(v){
-    if(v==="pay"){ S.money-=due; S.fam+=8; updMeters(); return narr([["hm_pay","fam_up"]]); }
-    S.fam-=6; updMeters(); return narr([["hm_skip","fam_down"]]);
+    if(v==="pay"){ S.money-=due; addFam(8); updMeters(); return narr([["hm_pay","fam_up"]]); }
+    addFam(-6); updMeters(); return narr([["hm_skip","fam_down"]]);
   });
 }
 
