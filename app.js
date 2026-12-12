@@ -26,7 +26,7 @@ var SFX = {
   chime_good:     { f: "chime_good.mp3",     g: 0.80, d: "تأكيد كويس" },
   chime_bad:      { f: "chime_bad.mp3",      g: 0.80, d: "تأكيد وحش" },
   amb_shop:       { f: "amb_shop.mp3",       g: 0.42, d: "همس المحل، خلفية" },
-  amb_street:     { f: "amb_street.mp3",     g: 0.50, d: "شارع العتبة، خلفية" },
+  amb_street:     { f: "amb_street.mp3",     g: 1.00,  d: "شارع العتبة، خلفية" },
   fridge:         { f: "fridge.mp3",         g: 0.28, d: "همهمة التلاجة" },
   rain:           { f: "rain.mp3",           g: 0.35, d: "مطرة" },
   home_warm:      { f: "home_warm.mp3",      g: 0.34, d: "بيت دافي، خلفية" },
@@ -230,6 +230,10 @@ function musicInit() {
   MUSIC.el.loop = true;
   MUSIC.el.preload = "auto";
   MUSIC.el.volume = MUSIC.vol;
+}
+function musicStop() {
+  try { if (MUSIC.el) { MUSIC.el.pause(); MUSIC.el.currentTime = 0; } } catch (e) {}
+  MUSIC.cur = null;
 }
 function music(state) {
   if (TEST) return;
@@ -932,6 +936,7 @@ function loadGame() {
     var j = JSON.parse(raw);
     if (!j || !j.started || !j.day || j.day < 1) return null;
     if (!j.cal || !j.priceMemory) return null;
+    if (j.over) return null;        // جلسة خلصت: مش بنرجعها، بنبدأ من الأول
     return j;
   } catch (e) { return null; }
 }
@@ -3025,6 +3030,8 @@ function loopBills(){
 
 function gameOver(msg){
   RUN_OVER = true;
+  musicStop();
+  try { S.over = 1; saveGame(); } catch (e) {}
   setScene("نهاية الجلسة");
   $choices.innerHTML="";
   var p=document.createElement("p");
