@@ -338,35 +338,35 @@ function moneyWords(v) {
 function notebookAnswer(which) {
   if (which === "yesterday") {
     var logs = S.dayLog || [];
-    if (!logs.length) return say(["nb_empty"]);
+    if (!logs.length) return pSay(["nb_empty"]);
     var last = logs[logs.length - 1];
-    var p = say(["nb_a_yesterday"]);
-    if (last.rain) p = p.then(function(){ return say(["wx_rain"]); });
-    if (last.over) p = p.then(function(){ return say(["c2_over_02"]); });
-    else p = p.then(function(){ return say(["c2_fair_02"]); });
-    p = p.then(function(){ return say(["e1_06"]); });
-    if (last.rep >= 60) p = p.then(function(){ return say(["e1_rep_up"]); });
-    else if (last.rep >= 40) p = p.then(function(){ return say(["e1_rep_same"]); });
-    else p = p.then(function(){ return say(["e1_rep_down"]); });
+    var p = pSay(["nb_a_yesterday"]);
+    if (last.rain) p = p.then(function(){ return pSay(["wx_rain"]); });
+    if (last.over) p = p.then(function(){ return pSay(["c2_over_02"]); });
+    else p = p.then(function(){ return pSay(["c2_fair_02"]); });
+    p = p.then(function(){ return pSay(["e1_06"]); });
+    if (last.rep >= 60) p = p.then(function(){ return pSay(["e1_rep_up"]); });
+    else if (last.rep >= 40) p = p.then(function(){ return pSay(["e1_rep_same"]); });
+    else p = p.then(function(){ return pSay(["e1_rep_down"]); });
     return p;
   }
   if (which === "upset") {
     var bad = (S.rep < 45) || S.flags.reprimand || S.flags.cheatCaught;
-    return say([bad ? "nb_a_upset_some" : "nb_a_upset_none"]);
+    return pSay([bad ? "nb_a_upset_some" : "nb_a_upset_none"]);
   }
   if (which === "money") {
-    return say(moneyWords(S.money).concat(["egp"]));
+    return pSay(moneyWords(S.money).concat(["egp"]));
   }
   if (which === "stock") {
     var short = S.flags.stockShort || 0;
-    return say([short ? "nb_a_stock_some" : "nb_a_stock_none"]);
+    return pSay([short ? "nb_a_stock_some" : "nb_a_stock_none"]);
   }
   return Promise.resolve();
 }
 
 function openNotebook() {
   setScene("دفتر المحل");
-  return say(["nb_open"]).then(function () {
+  return pSay(["nb_open"]).then(function () {
     return new Promise(function (resolve) {
       function draw() {
         $choices.innerHTML = "";
@@ -388,8 +388,8 @@ function openNotebook() {
             b.setAttribute("aria-label", "اختيار " + (i + 1) + ": " + q.l);
             b.addEventListener("click", function () {
               $choices.innerHTML = "";
-              if (q.v === "close") { resolve(say(["nb_close"])); return; }
-              say([q.id]).then(function () { return notebookAnswer(q.v); })
+              if (q.v === "close") { resolve(pSay(["nb_close"])); return; }
+              pSay([q.id]).then(function () { return notebookAnswer(q.v); })
                 .then(function () { paint(list); });
             });
             $choices.appendChild(b);
@@ -521,7 +521,7 @@ var WA_USER = "mhmd.tamr.774770";
 
 function aboutScene() {
   setScene("عن اللعبة");
-  return say(["about_open", "about_made"]).then(function () { return say(["contact_open","contact_wa","contact_wa_user","contact_wa_how"]); }).then(function () {
+  return pSay(["about_open", "about_made"]).then(function () { return pSay(["contact_open","contact_wa","contact_wa_user","contact_wa_how"]); }).then(function () {
     return new Promise(function (resolve) {
       $choices.innerHTML = "";
       var box = document.createElement("div");
@@ -547,7 +547,7 @@ function aboutScene() {
       var b = document.createElement("button");
       b.type = "button"; b.textContent = "رجوع";
       b.setAttribute("aria-label", "رجوع لشاشة البداية");
-      b.addEventListener("click", function () { resolve(say(["about_close"]).then(gate)); });
+      b.addEventListener("click", function () { resolve(pSay(["about_close"])); });
       $choices.appendChild(b); b.focus();
     });
   });
@@ -572,6 +572,44 @@ var SET = (function () {
 
 function saveSettings() {
   try { localStorage.setItem(SET_KEY, JSON.stringify(SET)); } catch (e) {}
+}
+
+/* ============ لوحة مفتوحة: اليوم يستنى ============ */
+var PANEL_DEPTH = 0, PANEL_WAIT = [];
+function panelHold() { PANEL_DEPTH++; }
+function panelRelease() {
+  PANEL_DEPTH = Math.max(0, PANEL_DEPTH - 1);
+  if (PANEL_DEPTH) return;
+  var w = PANEL_WAIT; PANEL_WAIT = [];
+  w.forEach(function (f) { try { f(); } catch (e) {} });
+}
+function panelFree() {
+  if (!PANEL_DEPTH) return Promise.resolve();
+  return new Promise(function (r) { PANEL_WAIT.push(r); });
+}
+/* بيفتح لوحة، وبيسيبها الأول قبل ما يكمّل. مفيش لوحة بتتقفل من غير إطلاق. */
+function openPanel(sceneFn, afterFn) {
+  panelHold();
+  var done = false;
+  function end() {
+    if (done) return; done = true;
+    panelRelease();
+    if (afterFn) { try { afterFn(); } catch (e) {} }
+  }
+  var p;
+  try { p = sceneFn(); } catch (e) { end(); throw e; }
+  if (p && p.then) p.then(end, end); else end();
+  return p;
+}
+
+/* كلام اللوحة مش بيتقفل بالبوابة، وكلام اللعبة بيتقفل */
+var PANEL_SPEAK = 0;
+function pSay(ids) {
+  PANEL_SPEAK++;
+  var p = say(ids);
+  function dec() { PANEL_SPEAK = Math.max(0, PANEL_SPEAK - 1); }
+  p.then(dec, dec);
+  return p;
 }
 
 /* ============ حفظ اللعبة ============ */
@@ -616,7 +654,7 @@ function volName(v) {
 
 function settingsScene() {
   setScene("الإعدادات");
-  return say(["set_open"]).then(function () {
+  return pSay(["set_open"]).then(function () {
     return new Promise(function (resolve) {
       function paint() {
         $choices.innerHTML = "";
@@ -643,7 +681,7 @@ function settingsScene() {
           rs.type = "button"; rs.textContent = "ابدأ من جديد";
           rs.setAttribute("aria-label", "ابدأ لعبة جديدة من الأول. ده هيمسح التقدم الحالي");
           rs.addEventListener("click", function () {
-            say(["rs_restart_q"]).then(function () {
+            pSay(["rs_restart_q"]).then(function () {
               $choices.innerHTML = "";
               var y = document.createElement("button");
               y.type = "button"; y.textContent = "أيوة، امسح كل حاجة";
@@ -652,13 +690,13 @@ function settingsScene() {
                 clearSave();
                 S = newState(); S.started = true;
                 $choices.innerHTML = "";
-                say(["rs_restart_ok"]).then(gate);
+                pSay(["rs_restart_ok"]).then(gate);
               });
               var n = document.createElement("button");
               n.type = "button"; n.textContent = "لأ، رجوع";
               n.setAttribute("aria-label", "لأ، رجوع من غير ما نمسح حاجة");
               n.addEventListener("click", function () {
-                say(["rs_restart_no"]).then(function () { $choices.innerHTML = ""; paint(); });
+                pSay(["rs_restart_no"]).then(function () { $choices.innerHTML = ""; paint(); });
               });
               $choices.appendChild(y); $choices.appendChild(n);
               n.focus();
@@ -674,7 +712,7 @@ function settingsScene() {
         var back = document.createElement("button");
         back.type = "button"; back.textContent = "رجوع";
         back.setAttribute("aria-label", "رجوع");
-        back.addEventListener("click", function () { $choices.innerHTML = ""; resolve(say(["set_close"]).then(gate)); });
+        back.addEventListener("click", function () { $choices.innerHTML = ""; resolve(pSay(["set_close"])); });
         $choices.appendChild(back);
         var f = $choices.querySelector("button"); if (f) f.focus();
       }
@@ -687,7 +725,7 @@ function settingsScene() {
         b1.addEventListener("click", function () {
           SET.amb = !SET.amb; saveSettings();
           announce("صوت المكان: " + (SET.amb ? "شغال" : "مقفول"));
-          say([SET.amb ? "set_on" : "set_off", "set_saved"]);
+          pSay([SET.amb ? "set_on" : "set_off", "set_saved"]);
           $choices.innerHTML = ""; paint2();
         });
         $choices.appendChild(b1);
@@ -701,7 +739,7 @@ function settingsScene() {
           SET.speed = opts[(i + 1) % opts.length];
           saveSettings(); applySettings();
           announce("سرعة الكلام: " + (LBL[SET.speed] || "عادي"));
-          say(["set_speed", SET.speed === 0.85 ? "set_slow" : (SET.speed === 1.15 ? "set_fast" : "set_normal"), "set_saved"]);
+          pSay(["set_speed", SET.speed === 0.85 ? "set_slow" : (SET.speed === 1.15 ? "set_fast" : "set_normal"), "set_saved"]);
           $choices.innerHTML = ""; paint2();
         });
         $choices.appendChild(b2);
@@ -726,11 +764,11 @@ function settingsScene() {
         if (k === "voice" && newV <= 0.01) {
           // التأكيد لازم يتسمع: بنقوله بصوت مسموع، وبعد ما يخلص بنقفل
           SET[k] = Math.max(oldV, 0.85);
-          say([label, val]).then(function () { SET[k] = 0; saveSettings(); paint(); });
+          pSay([label, val]).then(function () { SET[k] = 0; saveSettings(); paint(); });
           return;
         }
         SET[k] = newV; saveSettings(); paint();
-        say([label, val]);
+        pSay([label, val]);
       }
       paint();
     });
@@ -740,8 +778,8 @@ function settingsScene() {
 /* ============ نسخ اسم المستخدم ============ */
 function copyUser() {
   var txt = WA_USER;
-  function ok() { say(["copy_ok"]); announce("اتنسخ"); }
-  function bad() { say(["copy_no"]); announce("مقدرتش أنسخ"); }
+  function ok() { pSay(["copy_ok"]); announce("اتنسخ"); }
+  function bad() { pSay(["copy_no"]); announce("مقدرتش أنسخ"); }
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(txt).then(ok).catch(function () { fallback(); });
     return;
@@ -839,6 +877,9 @@ function sfx(name) {
 }
 
 function say(ids) {
+  if (PANEL_DEPTH > 0 && !PANEL_SPEAK) {
+    return panelFree().then(function () { return say(ids); });
+  }
   var p = Promise.resolve();
   [].concat(ids).forEach(function (id) { p = p.then(function () { return speak(id); }); });
   return p;
@@ -862,7 +903,7 @@ function updMeters(){
 }
 function choose(opts){
   if(window.__dbg)window.__dbg.push("choose:"+opts.length+":"+$scene.textContent);
-  return new Promise(function(resolve){
+  return panelFree().then(function(){ return new Promise(function(resolve){
     $choices.innerHTML=""; $choices.setAttribute("aria-label","الاختيارات المتاحة");
     opts.forEach(function(o,i){
       var b=document.createElement("button");
@@ -873,21 +914,21 @@ function choose(opts){
     });
     var f=$choices.querySelector("button"); if(f) f.focus();
     announce(opts.length+" اختيارات متاحة.");
-  });
+  }); });
 }
 function nextBtn(label){
   if(window.__dbg)window.__dbg.push("nextBtn:"+(label||""));
-  return new Promise(function(resolve){
+  return panelFree().then(function(){ return new Promise(function(resolve){
     $choices.innerHTML="";
     var b=document.createElement("button");
     b.type="button"; b.textContent=label||"كمّل";
     b.setAttribute("aria-label",label||"كمّل للخطوة اللي بعدها");
     b.addEventListener("click",function(){ $choices.innerHTML=""; resolve(true); });
     $choices.appendChild(b); b.focus();
-  });
+  }); });
 }
 function askText(label, placeholder, suggestions) {
-  return new Promise(function (resolve) {
+  return panelFree().then(function(){ return new Promise(function (resolve) {
     $choices.innerHTML = "";
     var wrap = document.createElement("div");
     var lab = document.createElement("label");
@@ -919,7 +960,7 @@ function askText(label, placeholder, suggestions) {
     });
     $choices.appendChild(ok);
     inp.focus();
-  });
+  }); });
 }
 
 function addDays(c,n){ var d=new Date(Date.UTC(c.y,c.m-1,c.d)); d.setUTCDate(d.getUTCDate()+n);
@@ -953,12 +994,12 @@ document.getElementById("b-step").addEventListener("click",function(){
   stopFlag=true; setTimeout(function(){ stopFlag=false; say(curQueue); },60);
 });
 document.getElementById("b-settings").addEventListener("click",function(){
-  settingsScene();
+  openPanel(settingsScene, gate);
 });
 document.getElementById("b-log").addEventListener("click",toggleLog);
 document.getElementById("b-notebook").addEventListener("click",function(){
   if(!S || !S.started) return;
-  openNotebook();
+  openPanel(function(){ return openNotebook(); });
 });
 document.getElementById("b-rate").addEventListener("click",function(){
   var opts=[1.0,0.85,1.15], i=opts.indexOf(rate), names={1:"عادي",0.85:"بطيء",1.15:"سريع"};
@@ -1793,7 +1834,7 @@ function gate() {
   var ab = document.createElement("button");
   ab.type = "button"; ab.textContent = "عن اللعبة";
   ab.setAttribute("aria-label", "عن اللعبة");
-  ab.addEventListener("click", function () { $choices.innerHTML = ""; aboutScene(); });
+  ab.addEventListener("click", function () { $choices.innerHTML = ""; openPanel(aboutScene, gate); });
   $choices.appendChild(ab);
   b.focus();
   swRegister();
