@@ -26,6 +26,14 @@ Packages ship their own `app.js`, so these get lost unless checked each time:
 - [ ] The alternate-narrator fallback still works when `nv2_` clips are missing.
 - [ ] The save object loads with defaults for every field (no new field may become a load condition).
 
+## 3b. Audio, when clips change
+
+- [ ] Never single-pass `loudnorm` a clip under about three seconds. It collapses on short clips and can leave one 10 to 50 dB down: that is what put a whisper in the male-narrator number set in 1.28.9 and it took until 1.29.6 to find. Peak-normalise to the family's level, or do a two-pass measurement.
+- [ ] Peak normalisation matches peaks, not loudness. Check integrated LUFS of every new clip against its primary counterpart and flag anything more than 2 dB off.
+- [ ] Measure every clip you touch, before and after: duration, peak dB, integrated LUFS. Ship the table.
+- [ ] Strip leading and trailing silence at -50 dB with a 20 ms floor for any clip of one or two words that gets glued to a number or another clip. Leave full spoken lines their air.
+- [ ] Never let a trim take more than 0.8 s off a clip without asking: that much silence usually means the word itself is padded.
+
 ## 4. Files and versions
 
 - [ ] `version.json` and `version.js` carry the release number; `sw.js` `VERSION` matches.
