@@ -1192,12 +1192,17 @@ function say(ids) {
 function narr(parts, label){
   var q = [].concat(parts).map(function(p){ return [].concat(p); });
   function step(){
-    if(!q.length) return Promise.resolve();
-    var chunk=[], n=Math.min(2,q.length);
-    for(var i=0;i<n;i++) chunk=chunk.concat(q.shift());
+    if(!q.length && !PENDING_SCENE) return Promise.resolve();
+    var chunk=[], n=0;
+    if (PENDING_SCENE) { chunk.push(PENDING_SCENE); PENDING_SCENE=null; n=1; }
+    while (q.length && n < 2) {
+      var part=q.shift();
+      if (n > 0 && n + part.length > 2) { q.unshift(part); break; }
+      chunk=chunk.concat(part); n+=part.length;
+    }
     return say(chunk).then(function(){
       if(SKIP_ON) return null;
-      return q.length ? nextBtn(label||"كمّل").then(step) : null;
+      return (q.length || PENDING_SCENE) ? nextBtn(label||"كمّل").then(step) : null;
     });
   }
   return step();
@@ -1207,6 +1212,36 @@ var $hdr=document.getElementById("hdr"), $scene=document.getElementById("scene")
     $narr=document.getElementById("narration"), $choices=document.getElementById("choices"),
     $status=document.getElementById("status");
 var GAME_NAME = "سوبر ماركت بالصوت";
+/* كلام كل اختيار في النبضات: النص -> السطر المسجّل */
+var LABEL_SAY = {
+  "أقوم على طول":"opt_01",
+  "خمس دقايق كمان":"opt_02",
+  "قميص مكوي":"opt_03",
+  "تيشرت":"opt_04",
+  "أبوك":"opt_05",
+  "أمك":"opt_06",
+  "أرفعها دلوقتي":"opt_07",
+  "أستنى شوية":"opt_08",
+  "أولّع النور كله":"opt_09",
+  "أولّع نصه":"opt_10",
+  "الرف اللي قدام":"opt_11",
+  "المخزن":"opt_12",
+  "أسلم عليه":"opt_13",
+  "أستناه يتكلم":"opt_14",
+  "أثبت على السعر":"opt_15",
+  "أنزّل شوية":"opt_16",
+  "أوزن بالظبط":"opt_17",
+  "أقدّر بالعين":"opt_18",
+  "آخدها بإيدي":"opt_19",
+  "أستنى يحطها":"opt_20",
+  "أستقبله على طول":"opt_21",
+  "أخلّص اللي في إيدي":"opt_22",
+  "أقفل دلوقتي":"opt_23",
+  "أعدّها":"opt_24",
+  "أسيبها لبكرة":"opt_25",
+  "اللي قاعد":"opt_26",
+  "اللي في المطبخ":"opt_27"
+};
 var SCENE_SAY = {
   "البداية":"scn_start", "خريطة العالم":"scn_map", "اسمك":"scn_name",
   "عندك كام سنة":"scn_age", "ذكر ولا أنثى":"scn_gender", "طبعك":"scn_temper",
@@ -1247,13 +1282,51 @@ function updMeters(){
   saveGame();
   document.getElementById("m-date").textContent=dateStr(S.cal);
 }
+/* بيقرا الاختيارات: رقم، وبعده كلامه. لو مفيش تسجيل، بيتكلم بصوت بديل */
+function speakLabel(text){
+  return new Promise(function(res){
+    var done=false, fin=function(){ if(done)return; done=true; res(); };
+    try {
+      if (window.speechSynthesis && text) {
+        var vs=window.speechSynthesis.getVoices()||[], ar=null;
+        for (var i=0;i<vs.length;i++) if (/^ar/i.test(vs[i].lang)) { ar=vs[i]; break; }
+        if (ar) {
+          var u=new SpeechSynthesisUtterance(text);
+          u.lang="ar-EG"; u.voice=ar; u.rate=rate||1;
+          u.onend=fin; u.onerror=fin;
+          window.speechSynthesis.speak(u);
+          setTimeout(fin, Math.max(1600, text.length*110));
+          return;
+        }
+      }
+    } catch(e){}
+    announce(text);
+    setTimeout(fin, Math.max(900, text.length*70));
+  });
+}
+var CHOICE_GEN = 0;
+/* بيوقف الصوت الشغال في اللحظة دي */
+function stopVoice(){
+  try { if (CUR_EL) { CUR_EL.pause(); CUR_EL.dispatchEvent(new Event("ended")); } } catch (e) {}
+}
+function speakChoices(opts){
+  CHOICE_GEN++; var gen = CHOICE_GEN;
+  var p = say(["ch_lead"]);
+  opts.forEach(function (o, i) {
+    p = p.then(function () { if (gen !== CHOICE_GEN) return; return say(["ver_" + (i + 1)]); });
+    p = p.then(function () {
+      if (gen !== CHOICE_GEN) return;
+      var sid = o.say || LABEL_SAY[o.label];
+      return sid ? say([sid]) : speakLabel(o.label);
+    });
+  });
+  return p;
+}
 function choose(opts){
   SKIP_ON = false;
   if(window.__dbg)window.__dbg.push("choose:"+opts.length+":"+$scene.textContent);
   // صوت اللعبة بيقرا الاختيارات نفسها، واحد واحد
-  var spoken = ["ch_lead"];
-  opts.forEach(function (o, i) { spoken.push("ver_" + (i + 1)); if (o.say) spoken.push(o.say); });
-  say(spoken);
+  speakChoices(opts);
   return panelFree().then(function(){ return new Promise(function(resolve){
     function render(){
       $choices.innerHTML=""; $choices.setAttribute("aria-label","الاختيارات المتاحة");
@@ -1261,7 +1334,9 @@ function choose(opts){
         var b=document.createElement("button");
         b.type="button"; b.textContent=(i+1)+". "+o.label;
         b.setAttribute("aria-label","اختيار "+(i+1)+": "+o.label);
-        b.addEventListener("click",function(){ if(window.__dbg)window.__dbg.push("click"+i); $choices.innerHTML=""; PENDING_CHOICE=null; announce("اخترت: "+o.label); if (o.say) say(["ch_pick", o.say]); else say(["ch_pick"]); resolve(o.value); });
+        b.addEventListener("click",function(){ if(window.__dbg)window.__dbg.push("click"+i); CHOICE_GEN++; stopVoice(); $choices.innerHTML=""; PENDING_CHOICE=null; announce("اخترت: "+o.label); var sid=o.say||LABEL_SAY[o.label];
+          var conf = sid ? say(["ch_pick", sid]) : say(["ch_pick"]);
+          conf.then(function(){ resolve(o.value); }); });
         $choices.appendChild(b);
       });
       var f=$choices.querySelector("button"); if(f) f.focus();
@@ -1405,16 +1480,18 @@ function boot(){
   S=newState(); S.started=true; updMeters(); applySettings();
   // لو النسخة اتغيرت من آخر مرة اللعبة اتفتحت، نقولها مرة واحدة
   var changed = versionChanged();
-  if (!changed) return runIntro();
-  say(["upd_done"]).then(runIntro);
+  INTRO_EXTRA = changed ? [["upd_done"]] : [];
+  runIntro();
 }
 
 /* ===================== ١. المقدمة ===================== */
+var INTRO_EXTRA = [];
 function runIntro(){
   setScene("البداية");
   curQueue=["i_01","i_02","i_03","i_04","i_05","nt_age","nt_risk","i_06"];
-  narr([["i_01"],["i_02"],["i_03"],["i_04"],["i_05"],["nt_age"],["nt_risk"],["i_06"]])
-    .then(function(){ return nextBtn("يلا نبدأ"); }).then(worldMap);
+  var parts = INTRO_EXTRA.concat([["i_01"],["i_02"],["i_03"],["i_04"],["i_05"],["nt_age"],["nt_risk"],["i_06"]]);
+  INTRO_EXTRA = [];
+  narr(parts).then(function(){ return nextBtn("يلا نبدأ"); }).then(worldMap);
 }
 function worldMap(){
   setScene("خريطة العالم");
@@ -1659,7 +1736,7 @@ function dayOne(){
 function supplierScene(){
   setScene("الطلبية");
   curQueue=["sup_01"];
-  narr([["sup_01"],["sup_02","sup_03"],["nt_supplier"],["sup_inner","sup_q"]])
+  narr([["sup_01"],["sup_02"],["sup_03"],["nt_supplier"],["sup_inner"],["sup_q"]])
     .then(function(){ return sfx("intuition"); })
     .then(function(){
       return choose([
@@ -1817,26 +1894,15 @@ function endOfDayOne(){
   var cost = ECON_FIX.day_cost;
   var profit = sales - cost;
   curQueue=["e1_01","e1_02"];
-  narr([["e1_01"],["e1_02"]])
-    .then(function(){ return narr([moneyLine("money_sales", sales), moneyLine("money_cost", cost)]); })
-    .then(function(){
-      if(profit>0) return narr([moneyLine("money_profit", profit)]);
-      if(profit<0) return narr([moneyLine("money_loss", profit)]);
-      return narr([["money_zero"]]);
-    })
-    .then(function(){ return say(["e1_06"]); })
-    .then(function(){
-      if(S.rep>=60) return say(["e1_rep_up"]);
-      if(S.rep>=40) return say(["e1_rep_same"]);
-      return say(["e1_rep_down"]);
-    })
-    .then(function(){
-      if(profit < 0){ S.flags.reprimand = 1; }
-      if(S.confronted==="apol") return say(["e1_chg_fair"]);
-      if(S.confronted==="lie") return say(["e1_chg_lie"]);
-      if(S.confronted==="ignore") return say(["e1_chg_ign"]);
-      return say(["e1_chg_over2"]);
-    })
+  if (profit < 0) { S.flags.reprimand = 1; }
+  var moneyPart = profit>0 ? moneyLine("money_profit", profit)
+                : (profit<0 ? moneyLine("money_loss", profit) : ["money_zero"]);
+  var repPart = S.rep>=60 ? "e1_rep_up" : (S.rep>=40 ? "e1_rep_same" : "e1_rep_down");
+  var chgPart = S.confronted==="apol" ? "e1_chg_fair"
+              : (S.confronted==="lie" ? "e1_chg_lie"
+              : (S.confronted==="ignore" ? "e1_chg_ign" : "e1_chg_over2"));
+  narr([["e1_01"],["e1_02"],moneyLine("money_sales", sales),moneyLine("money_cost", cost),
+        moneyPart,["e1_06"],[repPart],[chgPart]])
     .then(smallWin)
     .then(function(){ return sfx("shutter"); })
     .then(function(){ return narr([["e1_07"],["e1_08"],["e1_09"],["e1_10"]]); })
@@ -1859,9 +1925,8 @@ function homeScene(){
   }
   var warm = S.fam>=45;
   curQueue=["h_01","h_02"];
-  say(curQueue)
+  narr([["h_01"],["h_02"],[warm?"h_03":"h_04"]])
     .then(function(){ return sfx(warm?"home_warm":"home_cold"); })
-    .then(function(){ return say([warm?"h_03":"h_04"]); })
     .then(function(){ return homeDialog(); });
 }
 function reprimandScene(){
@@ -2374,12 +2439,7 @@ function gateBody() {
   GATE_CANCEL = false;
   setScene(GAME_NAME);
   if (!TEST) { try { preloadAll(); } catch (e) {} }
-  // أول فتحة بس: لو فيه لعبة محفوظة، بنكمّل من غير مقدمة
-  if (!RESUME_TRIED) {
-    RESUME_TRIED = true;
-    var saved = loadGame();
-    if (saved) return resumeGame(saved);
-  }
+  // مفيش استكمال من غير ضغطة: الصوت بيتقفل قبل أي لمسة
   $narr.textContent = "لعبة سوبر ماركت صوتية. كلها بالسمع.";
   $choices.innerHTML = "";
   var saved2 = loadGame();
