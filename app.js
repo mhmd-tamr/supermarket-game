@@ -27,6 +27,12 @@ var SFX = {
   chime_bad:      { f: "chime_bad.mp3",      g: 0.80, d: "تأكيد وحش" },
   amb_shop:       { f: "amb_shop.mp3",       g: 0.42, d: "همس المحل، خلفية" },
   amb_street:     { f: "amb_street.mp3",     g: 1.00,  d: "شارع العتبة، خلفية" },
+  amb_st_morning: { f: "amb_st_morning.mp3", g: 0.95, d: "شارع الصبح، فاضي" },
+  amb_st_day2:    { f: "amb_st_day2.mp3",    g: 0.95, d: "شارع تقيل، خلفية تانية" },
+  amb_st_evening: { f: "amb_st_evening.mp3", g: 0.95, d: "شارع بالليل، خلفية" },
+  amb_st_night:   { f: "amb_st_night.mp3",   g: 0.90, d: "شارع قريب وضلمة" },
+  amb_st_rain:    { f: "amb_st_rain.mp3",    g: 0.95, d: "شارع في المطرة" },
+  amb_st_heat:    { f: "amb_st_heat.mp3",    g: 0.95, d: "شارع في الحر" },
   tx_bd: { f: "tx_bd.mp3", g: 0.45, d: "صندوق بيتسحب" },
   tx_bg: { f: "tx_bg.mp3", g: 0.45, d: "إزاز بيخبط" },
   tx_bc: { f: "tx_bc.mp3", g: 0.45, d: "موتوسيكل عابر" },
@@ -51,6 +57,9 @@ var SFX = {
   tx_empty: { f: "tx_empty.mp3", g: 0.40, d: "الشارع فضی" },
   fj_adhan: { f: "fj_adhan.mp3", g: 0.55, d: "أذان الفجر" },
   tx_pol: { f: "tx_pol.mp3", g: 0.42, d: "سرينة بوليس" },
+  bed_creak: { f: "bed_creak.mp3", g: 0.55, d: "القومة من السرير" },
+  steps_tile: { f: "steps_tile.mp3", g: 0.50, d: "خطوات على البلاط" },
+  comb: { f: "comb.mp3", g: 0.45, d: "المشط في الشعر" },
   fridge:         { f: "fridge.mp3",         g: 0.28, d: "همهمة التلاجة" },
   rain:           { f: "rain.mp3",           g: 0.35, d: "مطرة" },
   home_warm:      { f: "home_warm.mp3",      g: 0.34, d: "بيت دافي، خلفية" },
@@ -76,7 +85,12 @@ var SFX = {
   kitchen_cook:   { f: "kitchen_cook.mp3",   g: 0.55, d: "حلة على النار" },
   kitchen_cook_loop: { f: "kitchen_cook_loop.mp3", g: 0.30, d: "المطبخ، خلفية" }
 };
-var BEDS = { amb_shop:1, amb_street:1, fridge:1, rain:1, tension:1, home_warm:1, home_cold:1, outside_voices:1, kitchen_cook_loop:1 };
+var BEDS = { amb_shop:1, amb_street:1, fridge:1, rain:1, tension:1, home_warm:1, home_cold:1,
+             outside_voices:1, kitchen_cook_loop:1,
+             amb_st_morning:1, amb_st_day2:1, amb_st_evening:1, amb_st_night:1,
+             amb_st_rain:1, amb_st_heat:1 };
+var STREET_BEDS = ["amb_street","amb_st_morning","amb_st_day2","amb_st_evening","amb_st_night","amb_st_rain","amb_st_heat"];
+function isStreetBed(n) { return STREET_BEDS.indexOf(n) >= 0; }
 var SFX_NAMES = Object.keys(SFX);
 function sfxFile(name) { var e = SFX[name]; return SFX_DIR + (e ? e.f : name + ".mp3"); }
 function sfxGain(name) { var e = SFX[name]; return e && typeof e.g === "number" ? e.g : 1; }
@@ -241,6 +255,11 @@ function playSlot(id, isSfx) {
     }
     // المؤثر قصير: لو «ended» ماجاش، السلسلة مابتستناش أكتر من ٤ ثواني
     if (isSfx) guardMs = Math.min(guardMs, 4000);
+    // الأرقام: بنبدأ اللي بعده قبل آخر المقطع بشوية، عشان الرقم يطلع رقم مش قايمة
+    if (!isSfx && isNumId(id) && isFinite(el.duration) && el.duration > 0.4) {
+      var ov = Math.min(0.16, el.duration * 0.15);   // ١٦٠ مللي سقف، والقصير مايتقطعش
+      guardMs = Math.max(220, (el.duration - ov) * 1000);
+    }
     guard = setTimeout(function () { fin(true); }, guardMs);
     var p;
     try { p = el.play(); } catch (e) { fin(false); return; }
@@ -468,7 +487,21 @@ window.addEventListener("online", function () {
 
 
 /* ============ دفتر المحل ============ */
+/* الأرقام واحد واحد: آخر حل لو مقطع من مقاطع العشرات ناقص */
+function digitsSay(v) {
+  return String(Math.max(0, Math.round(Number(v) || 0))).split("").map(function (d) {
+    return "ver_" + d;
+  });
+}
+/* الرقم بيتقال من مقاطعه، ولو أي مقطع ناقص بيتقال بالأرقام: الرقم مايطلعش غلط أبداً */
 function moneyWords(v) {
+  var out = moneyWordsFull(v);
+  for (var i = 0; i < out.length; i++) {
+    if (!lineHasAudio(out[i])) return digitsSay(v);
+  }
+  return out;
+}
+function moneyWordsFull(v) {
   v = Math.max(0, Math.round(Number(v) || 0));
   if (v === 0) return ["ver_0"];
   if (v < 10) return ["ver_" + v];
@@ -1139,7 +1172,7 @@ function settingsScene() {
         "صوت الشارع والمحل، دلوقتي " + st(SET.amb) + ". اضغط تغيّره",
         function () {
           SET.amb = !SET.amb; saveSettings();
-          if (!SET.amb) { ambStop("amb_shop"); ambStop("amb_street"); ambStop("rain"); }
+          if (!SET.amb) { ambStop("amb_shop"); ambStreetStop(); ambStop("rain"); }
           announce("صوت الشارع والمحل: " + st(SET.amb));
           paintShop(0);
           pSay([SET.amb ? "set_amb" : "set_off"]);
@@ -1177,6 +1210,25 @@ function settingsScene() {
         "النسخة الحالية " + verText() + ". اضغط تسمعها",
         function () { say(verSay()); }
       ));
+      $choices.appendChild(mk(
+        "دوّر على تحديث",
+        "دوّر على تحديث. لو فيه نسخة جديدة هيعرضها عليك",
+        function () {
+          announce("بدوّر على تحديث");
+          pSay(["upd_chk"]).then(function () { return checkUpdate(); }).then(function () {
+            if (UPD.state === "available") { paint2(); pSay(["upd_found"]); return; }
+            if (UPD.state === "offline") { paint2(); pSay(["upd_offline"]); return; }
+            paint2(); pSay(["upd_latest"]);
+          });
+        }
+      ));
+      if (UPD.state === "available") {
+        $choices.appendChild(mk(
+          "حدّث اللعبة دلوقتي",
+          "حدّث اللعبة دلوقتي. هتحمّل وتفتح لوحدها",
+          function () { applyUpdate(); }
+        ));
+      }
       if (S && S.day >= 1) {
         $choices.appendChild(mk(
           "ابدأ من جديد",
@@ -1320,6 +1372,9 @@ var HAVE = {};
   for (var i = 0; i < h.length; i++) HAVE[h[i]] = 1;
 })();
 function lineHasAudio(id) { return !!HAVE[id]; }
+function isNumId(id) {
+  return /^(num_|ver_)/.test(id) || id === "egp" || id === "pct";
+}
 function lineText(id) { var L = LINES[id]; return L ? L.t : ""; }
 
 function speak(id, gen) {
@@ -1370,6 +1425,31 @@ function sfxRun(list, gap) {
   return p;
 }
 
+/* الشارع بيتغير: الصبح غير الضهر غير آخر النهار غير المطرة */
+var STREET_CUR = null;
+var PHASE = "day";
+function streetPick() {
+  var w = (S.flags && S.flags.weather) || "clear";
+  if (PHASE === "morning") return "amb_st_morning";
+  if (PHASE === "night") return "amb_st_night";
+  if (PHASE === "evening") return "amb_st_evening";
+  if (w === "rain") return "amb_st_rain";
+  if (w === "heat") return "amb_st_heat";
+  // النهار: بديلين بيتنوّعوا باليوم
+  return (S.day % 3 === 0) ? "amb_st_day2" : "amb_street";
+}
+function ambStreet() {
+  var want = streetPick();
+  if (window.__ev) window.__ev.push("bed:" + want);
+  if (STREET_CUR === want) return Promise.resolve();
+  if (STREET_CUR) ambStop(STREET_CUR);
+  STREET_CUR = want;
+  return amb(want);
+}
+function ambStreetStop() {
+  if (STREET_CUR) { ambStop(STREET_CUR); STREET_CUR = null; }
+}
+
 /* خلفية بتلف: بتشتغل وترجع على طول، مش بتستنى تخلص */
 var AMB = {};
 function amb(name) {
@@ -1386,7 +1466,7 @@ function amb(name) {
     AMB[name] = a;
   }
   a.volume = Math.min(1, SET.sfx * (e.g === undefined ? 1 : e.g));
-  if (name === "amb_shop") quranOn();
+  if (name === "amb_shop") { quranOn(); PHASE = "day"; }
   if (!a.paused && a.currentTime > 0) return Promise.resolve();
   try { var pr = a.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (err) {}
   return Promise.resolve();
@@ -1408,7 +1488,7 @@ var AMB_OFF = {};
 function sfx(name) {
   touchAct(); touchSfx();
   if (stopFlag) return Promise.resolve();
-  if (!SET.amb && (name === "amb_shop" || name === "amb_street" || name === "rain")) return Promise.resolve();
+  if (!SET.amb && (name === "amb_shop" || isStreetBed(name) || name === "rain")) return Promise.resolve();
   lastSound = { type: "sfx", id: name };
   if (!BANK[name]) {
     var el = new Audio(sfxFile(name));
@@ -1871,7 +1951,7 @@ function pickEgypt(){
     if (window.__dbg) window.__dbg.push("pickedEG");
     S.country="eg";
     curQueue=["w_08","w_09"];
-    return narr([["w_08"],["w_09"]]).then(function(){ return amb("amb_street"); }).then(createName);
+    return narr([["w_08"],["w_09"]]).then(function(){ return ambStreet(); }).then(createName);
   });
 }
 
@@ -2006,12 +2086,25 @@ function morningBeats() {
         { l: "خمس دقايق كمان", v: "late", say: "bt_rise_late", do: function () { addEnergy(-2); } }
       ]);
     })
+    .then(function () { return sfxRun(["bed_creak", "steps_tile"], 800); })
     .then(function () { return sfxRun(["water", "kitchen_cook", "wardrobe", "fragrance"], 900); })
     .then(function () { return narr([["mn_03"],["mn_mom_cook"],["mn_05"]], "كمّل", false, 4); })
     .then(function () {
-      return beat("bt_dress_q", [
+      var cold = (S.flags.weather === "rain");
+      var opts = [
         { l: "قميص مكوي", v: "smart", say: "bt_dress_ok", do: function () { addRep(3); } },
         { l: "تيشرت", v: "casual", say: "bt_dress_meh", do: function () {} }
+      ];
+      if (cold) {
+        opts.push({ l: "الجاكيت", v: "jacket", say: "bt_dress_jk_ok", do: function () { addRep(2); addEnergy(1); } });
+      }
+      opts.push({ l: "بنطلون", v: "trousers", say: "bt_dress_tr_ok", do: function () { addRep(1); } });
+      return beat("bt_dress_q", opts);
+    })
+    .then(function () {
+      return beat("bt_comb_q", [
+        { l: "أسرّح شعري", v: "comb", say: "bt_comb_ok", sfx: "comb", do: function () { addRep(2); addFam(1); } },
+        { l: "مش مهم", v: "skip", say: "bt_comb_no", do: function () {} }
       ]);
     })
     .then(function () { return narr([["mn_06"],["mn_08"]], "كمّل", false, 4); })
@@ -2029,7 +2122,7 @@ function morningBeats() {
     .then(function () { return sfx("steps_wood"); })
     .then(function () { return ambStop("kitchen_cook_loop"); })
     .then(function () { return sfxRun(["door_open", "slippers", "steps_gravel"], 800); })
-    .then(function () { return amb("amb_street"); })
+    .then(function () { return ambStreet(); })
     .then(function () { return amb("outside_voices"); })
     .then(function () { return sfx("car_pass_by"); })
     .then(function () { return narr([["mn_10"],["mn_11"],["mn_12","mn_13"]], "كمّل", false, 4); })
@@ -2039,7 +2132,7 @@ function morningBeats() {
         { l: "أستنى شوية", v: "wait", say: "bt_open_wait", sfx: "shutter", do: function () { addRep(-2); } }
       ]);
     })
-    .then(function () { return ambStop("amb_street"); })
+    .then(function () { return ambStreetStop(); })
     .then(function () { return narr([["mn_14"]]); })
     .then(function () {
       return beat("bt_light_q", [
@@ -2053,6 +2146,7 @@ function morningBeats() {
 
 function morningScene(){
   setScene("الصبح");
+  PHASE = "morning";
   curQueue=["alarm"];
   return morningBeats();
 }
@@ -2348,6 +2442,7 @@ function rentEndOfDay() {
 }
 
 function endOfDayOne(){
+  PHASE = "evening";
   music(S.rep >= 50 ? "warm" : "sad");
   S.dayLog.push({day:S.day,over:S.chargedOver,rep:S.rep,rain:S.flags.weather==="rain"});
   setScene("تقرير اليوم");
@@ -2368,7 +2463,7 @@ function endOfDayOne(){
     .then(smallWin)
     .then(function(){ return sfx("shutter"); })
     .then(function(){ return ambStop("amb_shop"); })
-    .then(function(){ return amb("amb_street"); })
+    .then(function(){ return ambStreet(); })
     .then(homeScene);
 }
 
@@ -2381,6 +2476,7 @@ function whoAsks(){
 }
 function homeScene(){
   setScene("البيت");
+  PHASE = "night";
   var bad = S.flags.reprimand || S.flags.cheatCaught;
   if (bad) {
     music("sad");
@@ -3273,9 +3369,9 @@ function enterDay(fromResume){
     .then(function(){ return sfx("key"); })
     .then(function(){ return sfx("car_pull_away"); })
     .then(function(){ return ambStop("amb_shop"); })
-    .then(function(){ return amb("amb_street"); })
+    .then(function(){ PHASE = "evening"; return ambStreet(); })
     .then(function(){ S.rep=Math.max(0,Math.min(100,S.rep)); updMeters(); })
-    .then(function(){ var nv = nightVar(); if (nv.indexOf("ni_4") >= 0) musicBit("mx_myst"); return say(["lp_close_01","lp_close_02"].concat(nv)); })
+    .then(function(){ PHASE = "night"; ambStreet(); var nv = nightVar(); if (nv.indexOf("ni_4") >= 0) musicBit("mx_myst"); return say(["lp_close_01","lp_close_02"].concat(nv)); })
     .then(function(){ return shopBeat(); })
     .then(function(){
       return beat("bt_count_q", [
@@ -3286,7 +3382,7 @@ function enterDay(fromResume){
     .then(function(){ return say([S.rep>=50?"lp_rep_good":"lp_rep_bad"]); })
     .then(function(){ if(S.energy<=35) return say(["lp_tired"]); })
     .then(approachLine)
-    .then(function(){ return ambStop("amb_street"); })
+    .then(function(){ return ambStreetStop(); })
     .then(function(){ return sfx(S.fam>=45?"home_warm":"home_cold"); })
     .then(function(){ return sfx("door_open"); })
     .then(function(){ return say(["lp_fam_ask"]); })
@@ -3579,6 +3675,7 @@ function gateBody() {
     });
     var spoke = false;
     gateSpeak()
+      .then(function () { return say(verSay()); })
       .then(function () { return versionNotice(); })
       .then(function (v) { if (v) spoke = true; return priceGate(); })
       .then(function (v) {
