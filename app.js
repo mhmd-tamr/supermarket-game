@@ -12,37 +12,47 @@ var AUDIO_EXT = [".mp3", ".wav", ".ogg", ".m4a"];
    ============================================================================ */
 var SFX_DIR = "sfx/";
 var SFX = {
-  bell: { f: "bell.mp3", g: 1.00, d: "جرس باب المحل" },
-  bag: { f: "bag.mp3", g: 0.90, d: "شنطة بلاستيك والبضاعة بتتحط فيها" },
-  drawer: { f: "drawer.mp3", g: 0.95, d: "درج الكاشير بيفتح" },
-  coin: { f: "coin.mp3", g: 0.85, d: "عملات بتقع في الدرج" },
-  shutter: { f: "shutter.mp3", g: 0.95, d: "شيشة المحل بتطلع وبتنزل" },
-  key: { f: "key.mp3", g: 0.80, d: "مفتاح بيتقفل" },
-  steps: { f: "steps.mp3", g: 0.75, d: "خطاوي على الأسفلت" },
-  intuition: { f: "intuition.mp3", g: 0.65, d: "لمسة داخلية هادية قبل القرار" },
-  tension: { f: "tension.mp3", g: 0.65, d: "توتر خفيف" },
-  chime_good: { f: "chime_good.mp3", g: 0.80, d: "تأكيد كويس" },
-  chime_bad: { f: "chime_bad.mp3", g: 0.80, d: "تأكيد وحش" },
-  amb_shop: { f: "amb_shop.mp3", g: 0.32, d: "خلفية جوّه المحل، ثابتة" },
-  amb_street: { f: "amb_street.mp3", g: 0.35, d: "خلفية الشارع، ثابتة" },
-  fridge: { f: "fridge.mp3", g: 0.25, d: "همهمة التلاجة، ثابتة" },
-  rain: { f: "rain.mp3", g: 0.30, d: "مطرة" },
-  home_warm: { f: "home_warm.mp3", g: 0.40, d: "جو البيت الدافي" },
-  home_cold: { f: "home_cold.mp3", g: 0.40, d: "جو البيت البارد" },
-  alarm: { f: "alarm.mp3", g: 0.95, d: "منبه الصبح" },
-  water: { f: "water.mp3", g: 0.70, d: "مية من الحنفية" },
-  wardrobe: { f: "wardrobe.mp3", g: 0.75, d: "باب الدولاب" },
-  fragrance: { f: "fragrance.mp3", g: 0.55, d: "بخة برفان" },
-  door_open: { f: "door_open.mp3", g: 0.85, d: "باب بيت بيفتح" },
-  door_close: { f: "door_close.mp3", g: 0.85, d: "باب بيت بيتقفل" },
-  slippers: { f: "slippers.mp3", g: 0.55, d: "شبشب على البلاط" },
-  chair: { f: "chair.mp3", g: 0.70, d: "كرسي بيتسحب" },
-  room_open: { f: "room_open.mp3", g: 0.80, d: "باب أوضة بيفتح" },
-  room_close: { f: "room_close.mp3", g: 0.80, d: "باب أوضة بيتقفل" },
-  bed: { f: "bed.mp3", g: 0.65, d: "سرير" },
-  light_switch: { f: "light_switch.mp3", g: 0.80, d: "زرار النور" },
-  outside_voices: { f: "outside_voices.mp3", g: 0.35, d: "أصوات ناس من بعيد" }
+  bell:           { f: "bell.mp3",           g: 1.00, d: "جرس باب المحل" },
+  bag:            { f: "bag.mp3",            g: 0.90, d: "شنطة بلاستيك" },
+  drawer:         { f: "drawer.mp3",         g: 0.95, d: "درج الكاشير" },
+  coin:           { f: "coin.mp3",           g: 0.85, d: "عملات في الدرج" },
+  shutter:        { f: "shutter.mp3",        g: 0.90, d: "شيشة المحل" },
+  key:            { f: "key.mp3",            g: 0.80, d: "مفتاح" },
+  steps:          { f: "steps.mp3",          g: 0.70, d: "خطاوي" },
+  steps_gravel:   { f: "steps_gravel.mp3",   g: 0.75, d: "خطاوي على الأسفلت" },
+  steps_wood:     { f: "steps_wood.mp3",     g: 0.60, d: "خطاوي على خشب" },
+  intuition:      { f: "intuition.mp3",      g: 0.55, d: "دقة قلب" },
+  tension:        { f: "tension.mp3",        g: 0.30, d: "توتر، خلفية" },
+  chime_good:     { f: "chime_good.mp3",     g: 0.80, d: "تأكيد كويس" },
+  chime_bad:      { f: "chime_bad.mp3",      g: 0.80, d: "تأكيد وحش" },
+  amb_shop:       { f: "amb_shop.mp3",       g: 0.42, d: "همس المحل، خلفية" },
+  amb_street:     { f: "amb_street.mp3",     g: 0.50, d: "شارع العتبة، خلفية" },
+  fridge:         { f: "fridge.mp3",         g: 0.28, d: "همهمة التلاجة" },
+  rain:           { f: "rain.mp3",           g: 0.35, d: "مطرة" },
+  home_warm:      { f: "home_warm.mp3",      g: 0.34, d: "بيت دافي، خلفية" },
+  home_cold:      { f: "home_cold.mp3",      g: 0.32, d: "بيت بارد، خلفية" },
+  outside_voices: { f: "outside_voices.mp3", g: 0.40, d: "دوشة سوق عربي" },
+  alarm:          { f: "alarm.mp3",          g: 0.95, d: "منبه" },
+  water:          { f: "water.mp3",          g: 0.70, d: "مية" },
+  wardrobe:       { f: "wardrobe.mp3",       g: 0.75, d: "دولاب" },
+  fragrance:      { f: "fragrance.mp3",      g: 0.65, d: "بخة برفان" },
+  door_open:      { f: "door_open.mp3",      g: 0.85, d: "باب محل بيفتح" },
+  door_close:     { f: "door_close.mp3",     g: 0.85, d: "باب محل بيتقفل" },
+  room_open:      { f: "room_open.mp3",      g: 0.80, d: "باب أوضة بيفتح" },
+  room_close:     { f: "room_close.mp3",     g: 0.80, d: "باب أوضة بيتقفل" },
+  slippers:       { f: "slippers.mp3",       g: 0.55, d: "شبشب" },
+  chair:          { f: "chair.mp3",          g: 0.70, d: "كرسي" },
+  chair_move:     { f: "chair_move.mp3",     g: 0.65, d: "كرسي بيتزحلق" },
+  bed:            { f: "bed.mp3",            g: 0.65, d: "سرير" },
+  light_switch:   { f: "light_switch.mp3",   g: 0.80, d: "زرار النور" },
+  car_pass_by:    { f: "car_pass_by.mp3",    g: 0.45, d: "عربية بتعدي" },
+  car_horn:       { f: "car_horn.mp3",       g: 0.35, d: "كلاكس" },
+  car_pull_away:  { f: "car_pull_away.mp3",  g: 0.45, d: "عربية بتتحرك" },
+  paper_rustle:   { f: "paper_rustle.mp3",   g: 0.65, d: "ورق" },
+  kitchen_cook:   { f: "kitchen_cook.mp3",   g: 0.55, d: "حلة على النار" },
+  kitchen_cook_loop: { f: "kitchen_cook_loop.mp3", g: 0.30, d: "المطبخ، خلفية" }
 };
+var BEDS = { amb_shop:1, amb_street:1, fridge:1, rain:1, tension:1, home_warm:1, home_cold:1, outside_voices:1, kitchen_cook_loop:1 };
 var SFX_NAMES = Object.keys(SFX);
 function sfxFile(name) { var e = SFX[name]; return SFX_DIR + (e ? e.f : name + ".mp3"); }
 function sfxGain(name) { var e = SFX[name]; return e && typeof e.g === "number" ? e.g : 1; }
@@ -69,6 +79,7 @@ function newState() {
     chargedOver:false, confronted:"", invest:0, log:[], dayLog:[], started:false };
 }
 var rate = 1.0, lastSound = null, curQueue = [], stopFlag = false;
+var AUDIO_OK = false;
 var TEST = /[?&]test=1/.test(location.search);
 var REAL = /[?&]real=1/.test(location.search);
 var TCODE = { hadi: "ha", had: "hd", wadud: "wd" };
@@ -179,6 +190,8 @@ function playSlot(id, isSfx) {
     guard = setTimeout(function () { fin(true); }, 45000);
     var p;
     try { p = el.play(); } catch (e) { fin(false); return; }
+    if (p && p.then) p.then(function () { AUDIO_OK = true; }, function () { AUDIO_OK = false; });
+    else AUDIO_OK = true;
     if (p && p.catch) p.catch(function () { fin(false); });
   });
 }
@@ -473,7 +486,7 @@ function weatherScene() {
   var w = weatherOf(S.day);
   S.flags.weather = w;
   if (w === "rain") {
-    return sfx("rain").then(function () { return say(["wx_rain"]); });
+    return amb("rain").then(function () { return say(["wx_rain"]); });
   }
   if (w === "heat") {
     return say(["wx_heat"]);
@@ -1101,6 +1114,30 @@ function speak(id) {
   });
 }
 
+/* خلفية بتلف: بتشتغل وترجع على طول، مش بتستنى تخلص */
+var AMB = {};
+function amb(name) {
+  if (stopFlag) return Promise.resolve();
+  if (!SET.amb) return Promise.resolve();
+  var e = SFX[name];
+  if (!e) return Promise.resolve();
+  var a = AMB[name];
+  if (!a) {
+    a = new Audio(sfxFile(name));
+    a.loop = true;
+    a.preload = "auto";
+    AMB[name] = a;
+  }
+  a.volume = Math.min(1, SET.sfx * (e.g === undefined ? 1 : e.g));
+  if (!a.paused && a.currentTime > 0) return Promise.resolve();
+  try { var pr = a.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (err) {}
+  return Promise.resolve();
+}
+function ambStop(name) {
+  var a = AMB[name];
+  if (a) { try { a.pause(); a.currentTime = 0; } catch (e) {} }
+}
+
 function sfx(name) {
   if (stopFlag) return Promise.resolve();
   if (!SET.amb && (name === "amb_shop" || name === "amb_street" || name === "rain")) return Promise.resolve();
@@ -1323,7 +1360,7 @@ function pickEgypt(){
     if (window.__dbg) window.__dbg.push("pickedEG");
     S.country="eg";
     curQueue=["w_08","w_09"];
-    return say(curQueue).then(function(){ return sfx("amb_street"); }).then(createName);
+    return say(curQueue).then(function(){ return amb("amb_street"); }).then(createName);
   });
 }
 
@@ -1443,7 +1480,7 @@ function addEnergy(n) { S.energy = Math.max(0, Math.min(100, S.energy + n)); }
 
 /* ---------- الصبح: خمس نبضات ---------- */
 function morningBeats() {
-  return sfx("alarm")
+  return amb("kitchen_cook_loop").then(function () { return sfx("alarm"); })
     .then(function () { return say(["mn_01","mn_02"]); })
     .then(function () {
       return beat("bt_rise_q", [
@@ -1453,6 +1490,8 @@ function morningBeats() {
     })
     .then(function () { return sfx("water"); })
     .then(function () { return say(["mn_03"]); })
+    .then(function () { return sfx("kitchen_cook"); })
+    .then(function () { return say(["mn_mom_cook"]); })
     .then(function () { return sfx("wardrobe"); })
     .then(function () { return sfx("fragrance"); })
     .then(function () { return say(["mn_05"]); })
@@ -1470,12 +1509,15 @@ function morningBeats() {
         { l: "أمك", v: "mom", say: "bt_salam_mom", do: function () { addFam(3); addEnergy(1); } }
       ]);
     })
+    .then(function () { return sfx("steps_wood"); })
+    .then(function () { return ambStop("kitchen_cook_loop"); })
     .then(function () { return sfx("door_open"); })
     .then(function () { return say(["mn_10"]); })
     .then(function () { return sfx("slippers"); })
     .then(function () { return say(["mn_11"]); })
-    .then(function () { return sfx("steps"); })
-    .then(function () { return sfx("outside_voices"); })
+    .then(function () { return sfx("steps_gravel"); })
+    .then(function () { return amb("outside_voices"); })
+    .then(function () { return sfx("car_pass_by"); })
     .then(function () { return say(["mn_12","mn_13"]); })
     .then(function () {
       return beat("bt_open_q", [
@@ -1490,6 +1532,7 @@ function morningBeats() {
         { l: "أولّع نصه", v: "half", say: "bt_light_half", sfx: "light_switch", do: function () { addMoney(3); } }
       ]);
     })
+    .then(function () { return sfx("car_horn"); })
     .then(function () { return sfx("chair"); })
     .then(function () { return say(["mn_15"]); });
 }
@@ -1506,8 +1549,8 @@ function dayOne(){
   say(curQueue)
     .then(morningScene)
     .then(function(){ setScene("أول يوم"); curQueue=["d1_01","d1_02","d1_03"]; return say(curQueue); })
-    .then(function(){ return sfx("fridge"); })
-    .then(function(){ return sfx("amb_shop"); })
+    .then(function(){ return amb("fridge"); })
+    .then(function(){ return amb("amb_shop"); })
     .then(function(){ return say(["d1_04","d1_05"]); })
     .then(function(){
       var c = ageCat();
@@ -1563,7 +1606,6 @@ function customerSayed(){
     .then(function(){ return sfx("bell"); })
     .then(function(){ return say([addrKey("sayed")]); })
     .then(function(){ return say(["c1_02","c1_03"]); })
-    .then(function(){ return sfx("intuition"); })
     .then(function(){ return priceSay("pr_say", fairPrice("sayed")); })
     .then(function(){ return sfx("bag"); })
     .then(function(){ return sfx("drawer"); })
@@ -1739,7 +1781,7 @@ function reprimandScene(){
            : (S.gender==="m"?"sc_spouse":"sc_spouse_f");
   curQueue=[line];
   say(curQueue)
-    .then(function(){ return sfx("home_cold"); })
+    .then(function(){ return amb("home_cold"); })
     .then(function(){ if(loss) return say(["sc_loss_01","sc_loss_02"]); })
     .then(function(){ return say(["sc_01","sc_02"]); })
     .then(function(){ return sfx("chime_bad"); })
@@ -1867,7 +1909,7 @@ function nightScene(){
   setScene("الليل");
   curQueue=["night_01"];
   say(curQueue)
-    .then(function(){ return sfx("tension"); })
+    .then(function(){ return amb("tension"); })
     .then(function(){ return say(["night_02","night_03"]); })
     .then(nightRoutine)
     .then(function(){
@@ -1891,7 +1933,7 @@ function dayTwo(){
   curQueue=[dayCounter(2)];
   say(curQueue)
     .then(function(){ setScene("اليوم التاني"); curQueue=["d2_01","d2_02","d2_03","d2_04"]; return say(curQueue); })
-    .then(function(){ return sfx("amb_shop"); })
+    .then(function(){ return amb("amb_shop"); })
     .then(function(){ return sfx("intuition"); })
     .then(function(){ return say(["d2_05","d2_06"]); })
     .then(function(){ return sfx("bell"); })
@@ -1970,7 +2012,7 @@ function verdict(){
     })
     .then(nearMiss)
     .then(function(){ return say(["z_01","z_02","z_03"]); })
-    .then(function(){ return sfx("tension"); })
+    .then(function(){ return amb("tension"); })
     .then(function(){ return say(["z_04","z_05","z_06"]); })
     .then(approachLine)
     .then(dayLoopIntro);
@@ -2003,8 +2045,8 @@ function loopDay(){
   say(curQueue)
     .then(morningScene)
     .then(function(){ setScene("يوم "+S.day); curQueue=["lp_01"]; return say(curQueue); })
-    .then(function(){ return sfx("fridge"); })
-    .then(function(){ return sfx("amb_shop"); })
+    .then(function(){ return amb("fridge"); })
+    .then(function(){ return amb("amb_shop"); })
     .then(weatherScene)
     .then(function(){
       // موسم
@@ -2084,13 +2126,15 @@ function loopDay(){
         { l: "أستنى شوية", v: "wait", say: "bt_close_wait", do: function(){ addMoney(5); addRep(-2); } }
       ]);
     })
+    .then(function(){ return sfx("chair_move"); })
     .then(function(){ return sfx("shutter"); })
     .then(function(){ return sfx("key"); })
+    .then(function(){ return sfx("car_pull_away"); })
     .then(function(){ S.rep=Math.max(0,Math.min(100,S.rep)); updMeters(); })
     .then(function(){ return say(["lp_close_01","lp_close_02"]); })
     .then(function(){
       return beat("bt_count_q", [
-        { l: "أعدّها", v: "yes", say: "bt_count_yes", do: function(){ addRep(2); addMoney(2); } },
+        { l: "أعدّها", v: "yes", say: "bt_count_yes", sfx: "paper_rustle", do: function(){ addRep(2); addMoney(2); } },
         { l: "أسيبها لبكرة", v: "no", say: "bt_count_no", do: function(){} }
       ]);
     })
@@ -2128,7 +2172,7 @@ function loopHome(){
     : who==="father" ? (S.gender==="m"?"hf_father":"hf_father_f")
     : who==="mother" ? (S.gender==="m"?"hf_mother":"hf_mother_f")
     : (S.gender==="m"?"hf_spouse":"hf_spouse_f");
-  return say([ask,"ha_01"]).then(function(){ return sfx("intuition"); }).then(function(){
+  return say([ask,"ha_01"]).then(function(){
     return choose([
       {label:"أقول الحقيقة",value:"truth"},
       {label:"أخفي وأقول الدنيا ماشية",value:"hide"}
@@ -2170,6 +2214,27 @@ function gameOver(msg){
 
 /* ===================== تشغيل ===================== */
 var RESUME_TRIED = false;
+var GATE_SPOKE = false, GATE_SPEAKING = false, ON_GATE = false;
+var GATE_TRIES = 0, GATE_REPAINT = false;
+function openingLines() {
+  // راجع يكمّل؟ سطر تاني خالص، من غير «اضغط أي زرار تبدأ»
+  return loadGame() ? ["gate_resume"] : ["gate_hello", "gate_opts"];
+}
+function gateSpeak() {
+  if (GATE_SPOKE || GATE_SPEAKING) return Promise.resolve();
+  if (GATE_TRIES >= 2) return Promise.resolve();
+  GATE_TRIES++;
+  GATE_SPEAKING = true;
+  return say(openingLines()).then(function () {
+    GATE_SPEAKING = false;
+    if (AUDIO_OK) GATE_SPOKE = true;
+  });
+}
+["pointerdown", "keydown", "touchstart"].forEach(function (ev) {
+  document.addEventListener(ev, function () {
+    if (!GATE_SPOKE) gateSpeak();
+  }, true);
+});
 function resumeDay() {
   setScene("يوم " + S.day);
   var q = ["rs_open", "rs_day"];
@@ -2184,16 +2249,18 @@ function resumeDay() {
 }
 
 function resumeGame(saved) {
+  ON_GATE = false;
   S = saved; S.started = true;
   updMeters(); applySettings();
   if (!TEST) { try { musicInit(); } catch (e) {} music(S.rep >= 55 ? "warm" : (S.rep >= 35 ? "calm" : "sad")); }
-  return resumeDay();
+  return gateSpeak().then(resumeDay);
 }
 
 function gate() {
-  return priceGate().then(gateBody).catch(gateBody);
+  return gateBody();
 }
 function gateBody() {
+  ON_GATE = true;
   setScene("سوبر ماركت بالصوت");
   if (!TEST) { try { preloadAll(); } catch (e) {} }
   // أول فتحة بس: لو فيه لعبة محفوظة، بنكمّل من غير مقدمة
@@ -2220,7 +2287,7 @@ function gateBody() {
   } else {
     b.textContent = "ابدأ اللعبة";
     b.setAttribute("aria-label", "ابدأ اللعبة");
-    b.addEventListener("click", function () { $choices.innerHTML = ""; preloadAll(); musicInit(); music("calm"); boot(); });
+    b.addEventListener("click", function () { ON_GATE = false; $choices.innerHTML = ""; preloadAll(); musicInit(); music("calm"); boot(); });
   }
   $choices.appendChild(b);
   var ab = document.createElement("button");
@@ -2244,6 +2311,14 @@ function gateBody() {
       }, 400);
     }
   });
+  if (!GATE_REPAINT) {
+    GATE_REPAINT = true;
+    gateSpeak().then(function () {
+      return priceGate();
+    }).then(function () {
+      if (ON_GATE) gateBody();
+    }).catch(function () {});
+  }
   if (TEST) autoTest();
 }
 window.__err=[];window.__dbg=[];
