@@ -117,7 +117,7 @@ function newState() {
   return { country:"eg", name:"", nameSlug:"", gender:"m", temper:"hadi", age:25, energy:95,
     birth:{m:0,d:0}, cal:{y:2026,m:9,d:1}, day:1,
     money:(typeof ECON_FIX!=="undefined"?ECON_FIX.start_money:200), rep:50, fam:55, priceMemory:{}, flags:{},
-    chargedOver:false, confronted:"", invest:0, log:[], dayLog:[], started:false,
+    chargedOver:false, confronted:"", invest:0, car:0, log:[], dayLog:[], started:false,
     rent:{ amount:600, dueDay:8, lastDist:null, intro:0 } };
 }
 var rate = 1.0, lastSound = null, curQueue = [], stopFlag = false;
@@ -541,6 +541,9 @@ function digitsSay(v) {
 }
 /* الرقم بيتقال من مقاطعه، ولو أي مقطع ناقص بيتقال بالأرقام: الرقم مايطلعش غلط أبداً */
 function moneyWords(v) {
+  // فوق ٩٩٩ المقاطع مش دقيقة (٢٥٠٠ كانت بتتقال «ألف»)، فبنقول الأرقام واحد واحد زي resumeDay
+  v = Math.max(0, Math.round(Number(v) || 0));
+  if (v >= 1000) return digitsSay(v);
   var out = moneyWordsFull(v);
   for (var i = 0; i < out.length; i++) {
     if (!lineHasAudio(out[i])) return digitsSay(v);
@@ -863,7 +866,10 @@ var ECON_FIX = {
   tip: 3,
   rush: 50,
   over_markup: 1.30,
-  discount: 0.90
+  discount: 0.90,
+  // العربية: رقم مقيس، مش مزاج. اللاعب الشاطر بيوصل ١٥٠٠-١٦٠٠ في اليوم الثامن،
+  // وبيكسب حوالي ٣٠٠ في اليوم. ٢٥٠٠ معناها العربية في حدود اليوم الـ١٤، بعد إيجار.
+  car_price: 2500
 };
 var ECON_DATE = "2026-12-12";
 function itemPrice(id) { return ECON[id] || 0; }
@@ -2236,6 +2242,77 @@ function beat(q, opts) {
   });
 }
 function addMoney(n) { S.money += n; }
+
+/* ---------- العربية اللي في آخر الشارع ----------
+   قاعدة ثابتة: العربية اللي للبيع مالهاش صوت خالص. هي واقفة، وورقة في إزازها.
+   لو عدّى من غير ما يسأل، مفيش ولا كلمة. الصوت بييجي بس لما تبقى بتاعته. */
+function carStreet() {
+  if (S.car) return say(["car_home"]);          // رجع البيت بالعربية
+  return carBeat();                              // في آخر الشارع عربية للبيع
+}
+function carBeat() {
+  return new Promise(function (res) {
+    function render() {
+      $choices.innerHTML = "";
+      var b1 = document.createElement("button");
+      b1.type = "button"; b1.textContent = "كمّل";
+      b1.setAttribute("aria-label", "كمّل، سيب العربية وأروح");
+      b1.addEventListener("click", function () { $choices.innerHTML = ""; PENDING_CHOICE = null; res(true); });
+      $choices.appendChild(b1);
+      var b2 = document.createElement("button");
+      b2.type = "button"; b2.textContent = "في آخر الشارع عربية للبيع";
+      b2.setAttribute("aria-label", "في آخر الشارع عربية للبيع. اضغط تسأل عنها");
+      b2.addEventListener("click", function () {
+        $choices.innerHTML = ""; PENDING_CHOICE = null;
+        say(["car_ctl"])
+          .then(function () { return priceSay("car_price_lead", ECON_FIX.car_price); })
+          .then(carAskBuy)
+          .then(function () { res(true); });
+      });
+      $choices.appendChild(b2);
+      b1.focus();
+    }
+    PENDING_CHOICE = render;
+    render();
+  });
+}
+function carAskBuy() {
+  return new Promise(function (res) {
+    function render() {
+      $choices.innerHTML = "";
+      var y = document.createElement("button");
+      y.type = "button"; y.textContent = "أشتريها";
+      y.setAttribute("aria-label", "أشتريها");
+      y.addEventListener("click", function () {
+        $choices.innerHTML = ""; PENDING_CHOICE = null;
+        say(["car_buy"]).then(carTryBuy).then(function () { res(true); });
+      });
+      $choices.appendChild(y);
+      var n = document.createElement("button");
+      n.type = "button"; n.textContent = "أسيبها";
+      n.setAttribute("aria-label", "أسيبها");
+      n.addEventListener("click", function () {
+        $choices.innerHTML = ""; PENDING_CHOICE = null;
+        say(["car_leave"]).then(function () { res(true); });
+      });
+      $choices.appendChild(n);
+      y.focus();
+    }
+    PENDING_CHOICE = render;
+    render();
+  });
+}
+function carTryBuy() {
+  // التمن بيتقال قبل ما الفلوس تنزل. لو مش كفاية، بيقول وبيقول التمن تاني.
+  if (S.money < ECON_FIX.car_price) {
+    return say(["car_no"]).then(function () { return priceSay("car_price_lead", ECON_FIX.car_price); });
+  }
+  addMoney(-ECON_FIX.car_price);
+  S.car = 1;
+  updMeters();
+  saveGame();
+  return sfx("coin").then(function () { return sfx("key"); }).then(function () { return say(["car_bought"]); });
+}
 function addRep(n) { S.rep = Math.max(0, Math.min(100, S.rep + n)); }
 function addFam(n) { S.fam = Math.max(0, Math.min(100, S.fam + n)); }
 function addEnergy(n) { S.energy = Math.max(0, Math.min(100, S.energy + n)); }
@@ -2291,7 +2368,11 @@ function morningBeats() {
     })
     .then(function () { return sfx("steps_wood"); })
     .then(function () { return ambStop("kitchen_cook_loop"); })
-    .then(function () { return sfxRun(["door_open", "slippers", "steps_gravel"], 800); })
+    .then(function () {
+      // عنده عربية؟ الباب والمفتاح والعربية. مش عنده؟ الباب والشبشب والخطاوي.
+      return S.car ? sfxRun(["door_open", "key"], 800) : sfxRun(["door_open", "slippers", "steps_gravel"], 800);
+    })
+    .then(function () { if (S.car) return sfx("car_pull_away"); })
     .then(function () { return ambStreet(); })
     .then(function () { return amb("outside_voices"); })
     .then(function () { return sfx("car_pass_by"); })
@@ -3664,9 +3745,10 @@ function enterDay(fromResume){
     .then(function(){ return sfx("chair_move"); })
     .then(function(){ return sfx("shutter"); })
     .then(function(){ return sfx("key"); })
-    .then(function(){ return sfx("steps_gravel"); })
+    .then(function(){ return S.car ? sfx("car_pull_away") : sfx("steps_gravel"); })
     .then(function(){ return ambStop("amb_shop"); })
     .then(function(){ PHASE = "evening"; return ambStreet(); })
+    .then(function(){ return carStreet(); })
     .then(function(){ S.rep=Math.max(0,Math.min(100,S.rep)); updMeters(); })
     .then(function(){ PHASE = "night"; ambStreet(); var nv = nightVar(); if (nv.indexOf("ni_4") >= 0) musicBit("mx_myst"); return say(["lp_close_01","lp_close_02"].concat(nv)); })
     .then(function(){ return shopBeat(); })
