@@ -27,6 +27,30 @@ var SFX = {
   chime_bad:      { f: "chime_bad.mp3",      g: 0.80, d: "تأكيد وحش" },
   amb_shop:       { f: "amb_shop.mp3",       g: 0.42, d: "همس المحل، خلفية" },
   amb_street:     { f: "amb_street.mp3",     g: 1.00,  d: "شارع العتبة، خلفية" },
+  tx_bd: { f: "tx_bd.mp3", g: 0.45, d: "صندوق بيتسحب" },
+  tx_bg: { f: "tx_bg.mp3", g: 0.45, d: "إزاز بيخبط" },
+  tx_bc: { f: "tx_bc.mp3", g: 0.45, d: "موتوسيكل عابر" },
+  tx_c5: { f: "tx_c5.mp3", g: 0.45, d: "جرس الباب" },
+  tx_al: { f: "tx_al.mp3", g: 0.45, d: "ورق بيتقطع" },
+  tx_bb: { f: "tx_bb.mp3", g: 0.45, d: "فكة في الدرج" },
+  tx_i:  { f: "tx_i.mp3",  g: 0.45, d: "عربية بتقف وتمشي" },
+  tx_ap: { f: "tx_ap.mp3", g: 0.45, d: "مية بتجري" },
+  tx_ai: { f: "tx_ai.mp3", g: 0.45, d: "حد بينده من الشارع" },
+  tx_f:  { f: "tx_f.mp3",  g: 0.40, d: "زحمة برة الباب" },
+  tx_g:  { f: "tx_g.mp3",  g: 0.40, d: "خناقة في الشارع" },
+  tx_t:  { f: "tx_t.mp3",  g: 0.40, d: "حد بينده باسم" },
+  tx_m:  { f: "tx_m.mp3",  g: 0.45, d: "خطاوي على الحصى" },
+  tx_ba: { f: "tx_ba.mp3", g: 0.45, d: "كالون الشباك" },
+  tx_be: { f: "tx_be.mp3", g: 0.45, d: "صندوق بيتحط" },
+  tx_bh: { f: "tx_bh.mp3", g: 0.45, d: "مفتاح النور" },
+  tx_v:  { f: "tx_v.mp3",  g: 0.45, d: "كرسي على البلاط" },
+  tx_o:  { f: "tx_o.mp3",  g: 0.45, d: "باب التلاجة" },
+  tx_x:  { f: "tx_x.mp3",  g: 0.45, d: "المحل في لحظة سكون" },
+  tx_n:  { f: "tx_n.mp3",  g: 0.40, d: "الشارع زحم" },
+  tx_amb:   { f: "tx_amb.mp3",   g: 0.40, d: "عربية إسعاف" },
+  tx_empty: { f: "tx_empty.mp3", g: 0.40, d: "الشارع فضی" },
+  fj_adhan: { f: "fj_adhan.mp3", g: 0.55, d: "أذان الفجر" },
+  tx_pol: { f: "tx_pol.mp3", g: 0.42, d: "سرينة بوليس" },
   fridge:         { f: "fridge.mp3",         g: 0.28, d: "همهمة التلاجة" },
   rain:           { f: "rain.mp3",           g: 0.35, d: "مطرة" },
   home_warm:      { f: "home_warm.mp3",      g: 0.34, d: "بيت دافي، خلفية" },
@@ -195,6 +219,7 @@ function playSlot(id, isSfx) {
       el.removeEventListener("ended", onEnd);
       el.removeEventListener("error", onErr);
       clearTimeout(guard);
+      if (isSfx) touchAct();
       res(!!ok);
     }
     function onEnd() { fin(true); }
@@ -214,6 +239,8 @@ function playSlot(id, isSfx) {
     if (isFinite(el.duration) && el.duration > 0) {
       guardMs = Math.max(8000, (el.duration * 1000 / (rate || 1)) + 3000);
     }
+    // المؤثر قصير: لو «ended» ماجاش، السلسلة مابتستناش أكتر من ٤ ثواني
+    if (isSfx) guardMs = Math.min(guardMs, 4000);
     guard = setTimeout(function () { fin(true); }, guardMs);
     var p;
     try { p = el.play(); } catch (e) { fin(false); return; }
@@ -250,10 +277,41 @@ function music(state) {
 }
 /* يوطّي الموسيقى تحت الكلام، ويرجّعها بعده */
 function duck(on) {
-  if (!MUSIC.el) return;
-  MUSIC.el.volume = on ? SET.music * 0.42 : SET.music;
+  if (MUSIC.el) MUSIC.el.volume = on ? SET.music * 0.42 : SET.music;
+  if (BIT.el) { try { BIT.el.volume = on ? SET.music * 0.35 : SET.music * 0.9; } catch (e) {} }
+  if (QUR.el) { try { QUR.el.volume = on ? 0.06 : 0.18; } catch (e) {} }
+}
+/* مقطع موسيقى لحَدَث: مرة واحدة، ومايبدأش أبداً وسط سطر */
+var BIT = { el: null };
+function musicBit(name) {
+  if (window.__ev) window.__ev.push("bit:" + name + ":spk" + SPEAKING);
+  if (!SET.music || SPEAKING > 0 || RUN_OVER) return;
+  if (!BIT.el) { BIT.el = new Audio(); BIT.el.preload = "auto"; }
+  try { BIT.el.pause(); } catch (e) {}
+  BIT.el.src = "sfx/" + name + ".mp3";
+  BIT.el.volume = SET.music * 0.9;
+  var pr = BIT.el.play();
+  if (pr && pr.catch) pr.catch(function () {});
+}
+/* القرآن: في المحل بس، وبيقف على طول لما يتقفل */
+var QUR = { el: null };
+function quranOn() {
+  if (!SET.quran) return;
+  if (!QUR.el) { QUR.el = new Audio(); QUR.el.loop = true; QUR.el.preload = "auto"; }
+  QUR.el.src = "music/quran.mp3";
+  QUR.el.volume = SPEAKING > 0 ? 0.06 : 0.18;
+  var pr = QUR.el.play();
+  if (pr && pr.catch) pr.catch(function () {});
+}
+function quranOff() {
+  if (QUR.el) { try { QUR.el.pause(); QUR.el.currentTime = 0; } catch (e) {} }
 }
 var duckTimer = null;
+function duckIdle() {
+  if (SPEAKING > 0) return;
+  clearTimeout(duckTimer);
+  duckTimer = setTimeout(function () { duck(false); }, 260);
+}
 function duckWhile(p) {
   if (!MUSIC.el) return p;
   duck(true);
@@ -348,45 +406,55 @@ function checkUpdate() {
   });
 }
 
+/* نسبة مئوية بالنص المسجّل: كل عشرة في المية سطر لوحده */
+var UPD_SAID = {};
+var UPD_STEPS = [20, 40, 60, 80, 100];
+function progressSay(pct) {
+  pct = Math.max(0, Math.min(100, Number(pct) || 0));
+  for (var i = 0; i < UPD_STEPS.length; i++) {
+    var t = UPD_STEPS[i];
+    if (pct >= t && !UPD_SAID[t]) { UPD_SAID[t] = 1; say(["upd_" + t]); }
+  }
+}
+
 function applyUpdate() {
   announce("بحدّث");
-  return say(["upd_doing"]).then(function () {
-    function reload() { location.reload(); }
-    if (UPD.reg && UPD.reg.waiting) {
-      UPD.reg.waiting.postMessage("skipWaiting");
-      navigator.serviceWorker.addEventListener("controllerchange", function () { reload(); });
-      setTimeout(reload, 2500);
-      return;
-    }
-    if (UPD.reg && UPD.reg.update) {
-      UPD.reg.update().then(function () { setTimeout(reload, 600); }).catch(reload);
-      return;
-    }
-    caches.keys().then(function (keys) {
-      return Promise.all(keys.map(function (k) { return caches.delete(k); }));
-    }).then(reload).catch(reload);
+  UPD_SAID = {};
+  return say(["upd_start"]).then(function () {
+    return new Promise(function (resolve) {
+      var done = false;
+      var timer = setTimeout(function () { fin(false); }, 45000);   // العامل ماردّش
+      function fin(ok) {
+        if (done) return; done = true;
+        clearTimeout(timer);
+        try { window.removeEventListener("message", onMsg); } catch (e) {}
+        if (!ok) { say(["upd_fail"]); resolve(false); return; }
+        say(["upd_done"]).then(function () { location.reload(); resolve(true); });
+      }
+      function onMsg(e) {
+        var d = e.data || {};
+        if (d.type === "precache-progress") progressSay(d.pct);
+        else if (d.type === "precache-done") fin(true);
+        else if (d.type === "precache-fail") fin(false);
+      }
+      window.addEventListener("message", onMsg);
+      var sw = navigator.serviceWorker && navigator.serviceWorker.controller;
+      if (!sw) { fin(false); return; }
+      sw.postMessage({ type: "precache", version: UPD.latest || "", files: "files.json" });
+    });
   });
 }
 
 function offerUpdate() {
-  return say(["upd_found"]).then(function () {
-    return new Promise(function (resolve) {
-      $choices.innerHTML = "";
-      var b = document.createElement("button");
-      b.type = "button";
-      b.textContent = "حدّث اللعبة";
-      b.setAttribute("aria-label", "تحديث اللعبة الآن");
-      b.addEventListener("click", function () { resolve(applyUpdate()); });
-      $choices.appendChild(b);
-      var skip = document.createElement("button");
-      skip.type = "button";
-      skip.textContent = "كمّل بالنسخة الحالية";
-      skip.setAttribute("aria-label", "متابعة اللعب من غير تحديث");
-      skip.addEventListener("click", function () { resolve(); });
-      $choices.appendChild(skip);
-      b.focus();
-      announce("في تحديث متاح. زرار تحديث، وزرار متابعة.");
-    });
+  if (UPD.state !== "available") return Promise.resolve(false);
+  return say(["upd_ask"]).then(function () {
+    return choose([
+      { label: "حدّث دلوقتي", value: "now", say: "opt_44" },
+      { label: "لاحقاً", value: "later", say: "opt_43" }
+    ]);
+  }).then(function (v) {
+    if (v === "now") return applyUpdate();
+    return say(["upd_later"]).then(function () { return false; });
   });
 }
 
@@ -658,10 +726,10 @@ function speedIdx(v) {
 }
 function speedName() { return SPEEDS[speedIdx(SET.speed)].txt; }
 function volWord(v) { return v <= 0.01 ? "مقفول" : Math.round(v * 100) + "%"; }
-var DEFAULTS = { voice: 1.0, sfx: 0.85, music: 0.16, amb: true, speed: SPEED_DEFAULT, spd2: true };
+var DEFAULTS = { voice: 1.0, sfx: 0.85, music: 0.16, amb: true, quran: false, speed: SPEED_DEFAULT, spd2: true };
 
 var SET = (function () {
-  var s = { voice: 1.0, sfx: 0.85, music: 0.16, amb: true, speed: SPEED_DEFAULT, spd2: true };
+  var s = { voice: 1.0, sfx: 0.85, music: 0.16, amb: true, quran: false, speed: SPEED_DEFAULT, spd2: true };
   try {
     var raw = localStorage.getItem(SET_KEY);
     if (raw) {
@@ -1055,8 +1123,42 @@ function settingsScene() {
         "اختيار 5: خيارات تانية. صوت المكان، والنسخة، والبداية من جديد",
         function () { paint2(); }
       ));
-      $choices.appendChild(mk("6. رجوع", "اختيار 6: رجوع", closeSettings));
+      $choices.appendChild(mk(
+        "6. صوت المحل",
+        "اختيار 6: صوت المحل. اللي شغال في المحل، تقدر تقفله وتشغله",
+        function () { paintShop(0); }
+      ));
+      $choices.appendChild(mk("7. رجوع", "اختيار 7: رجوع", closeSettings));
       if (keep !== null && keep !== undefined) focusIdx(keep);
+    }
+    function paintShop(keep) {
+      $choices.innerHTML = "";
+      function st(v) { return v ? "شغال" : "مقفول"; }
+      $choices.appendChild(mk(
+        "المحل: " + st(SET.amb),
+        "صوت الشارع والمحل، دلوقتي " + st(SET.amb) + ". اضغط تغيّره",
+        function () {
+          SET.amb = !SET.amb; saveSettings();
+          if (!SET.amb) { ambStop("amb_shop"); ambStop("amb_street"); ambStop("rain"); }
+          announce("صوت الشارع والمحل: " + st(SET.amb));
+          paintShop(0);
+          pSay([SET.amb ? "set_amb" : "set_off"]);
+        }
+      ));
+      $choices.appendChild(mk(
+        "القرآن: " + st(SET.quran),
+        "القرآن في المحل، دلوقتي " + st(SET.quran) + ". اضغط تغيّره",
+        function () {
+          SET.quran = !SET.quran; saveSettings();
+          if (!SET.quran) quranOff();
+          announce("القرآن في المحل: " + st(SET.quran));
+          paintShop(1);
+          pSay([SET.quran ? "qur_on" : "qur_off"]);
+        }
+      ));
+      $choices.appendChild(mk("رجوع", "رجوع للإعدادات", function () { paint(5); }));
+      focusIdx(keep || 0);
+      pSay(["shop_ctl"]);
     }
     function paint2() {
       $choices.innerHTML = "";
@@ -1174,6 +1276,7 @@ var GOAL = 1200;          // هدف المحل الكبير
 
 /* مكسب صغير مش متوقع — بيحصل أحياناً، مش كل يوم */
 function smallWin() {
+  musicBit("mx_win");
   var r = Math.random();
   if (r < 0.18) { S.money += 5;  updMeters(); return say(["rw_tip"]); }
   if (r < 0.30) { S.money += 40; S.rep += 3; updMeters(); return say(["rw_rush"]); }
@@ -1211,12 +1314,19 @@ function callbackLine() {
 }
 
 function wait(ms) { if (TEST) ms = 0; return new Promise(function (r) { setTimeout(r, ms); }); }
+var HAVE = {};
+(function () {
+  var h = (window.MANIFEST && window.MANIFEST.have) || [];
+  for (var i = 0; i < h.length; i++) HAVE[h[i]] = 1;
+})();
+function lineHasAudio(id) { return !!HAVE[id]; }
 function lineText(id) { var L = LINES[id]; return L ? L.t : ""; }
 
 function speak(id, gen) {
   touchAct();
   if (gen !== undefined && gen !== SKIP_TOKEN) { return Promise.resolve(); }
   SPEAKING++;
+  duck(true);
   var T0=Date.now();
   if (window.__dbg) window.__dbg.push("speak:" + id);
   if (stopFlag) { SPEAKING--; return Promise.resolve(); }
@@ -1232,7 +1342,7 @@ function speak(id, gen) {
       el0.load();
     }
     return playSlot(id, false).then(function (ok) {
-      SPEAKING--;
+      SPEAKING--; duckIdle();
       if (!ok && window.__missing) window.__missing.push(id);
       return;
     });
@@ -1241,12 +1351,23 @@ function speak(id, gen) {
   if (S && S.log) { S.log.push(id); if (S.log.length > 12) S.log.shift(); }
   if (!BANK[id]) { makeSlot(id); }   // مفيش سлот؟ بنعمله، مش بنسيب السطر يتقال كنص
   return playSlot(id, false).then(function (ok) {
-    SPEAKING--;
+    SPEAKING--; duckIdle();
     if (window.__lat) window.__lat.push([id, Date.now()-T0, ok?1:0]);
     if (ok) return;
     announce(txt);
     return wait(Math.max(1000, txt.length * 70));
   });
+}
+
+/* سلسلة مؤثرات: كل صوت بيبدأ بعد فاصل ثابت، والكلام بيمشي وراها
+   على طول. مفيش استناه لحدث «ended»، فمستحيل تعلّق السلسلة. */
+function sfxRun(list, gap) {
+  gap = gap || 900;
+  var p = Promise.resolve();
+  list.forEach(function (n) {
+    p = p.then(function () { sfx(n); return wait(gap); });
+  });
+  return p;
 }
 
 /* خلفية بتلف: بتشتغل وترجع على طول، مش بتستنى تخلص */
@@ -1265,11 +1386,13 @@ function amb(name) {
     AMB[name] = a;
   }
   a.volume = Math.min(1, SET.sfx * (e.g === undefined ? 1 : e.g));
+  if (name === "amb_shop") quranOn();
   if (!a.paused && a.currentTime > 0) return Promise.resolve();
   try { var pr = a.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (err) {}
   return Promise.resolve();
 }
 function ambStop(name) {
+  if (name === "amb_shop") quranOff();
   var a = AMB[name];
   if (a) { try { a.pause(); a.currentTime = 0; } catch (e) {} }
 }
@@ -1428,12 +1551,25 @@ function setScene(t){
 var LAST_ACT = Date.now(), LAST_SFX = Date.now(), WD_SHOWN = false;
 function touchAct(){ LAST_ACT = Date.now(); WD_SHOWN = false; }
 function touchSfx(){ LAST_SFX = Date.now(); WD_SHOWN = false; }
+/* فيه صوت بيتسمع دلوقتي؟ (الخلفيات اللي بتلف مابتتحسبش: هي مش حدث) */
+function audioAlive(){
+  var k;
+  for (k in BANK) {
+    if (BEDS[k]) continue;
+    var e = BANK[k] && BANK[k].el;
+    if (e && !e.paused && !e.ended && e.currentTime > 0) return true;
+  }
+  if (BIT.el && !BIT.el.paused) return true;
+  if (QUR.el && !QUR.el.paused) return true;
+  return false;
+}
 function watchdog(){
   if (PANEL_DEPTH > 0 || ON_GATE || logOpen) return;
   if (SPEAKING > 0 || CHOICE_READING) return;
   if ($choices.querySelector("button") || $choices.querySelector("input")) return;
-  // السكوت اللي بيوجع هو سكوت كل حاجة: مفيش كلام ومفيش صوت مكان
-  if (Date.now() - LAST_ACT < 3500) return;
+  // مش واقف طول ما فيه صوت شغال، ومش بنعدّ السكوت غير لما كل حاجة تسكت
+  if (audioAlive()) { LAST_ACT = Date.now(); return; }
+  if (Date.now() - LAST_ACT < 12000) return;
   if (WD_SHOWN) return;
   WD_SHOWN = true;
   if (window.__wd) window.__wd.push(document.getElementById("scene").textContent);
@@ -1855,19 +1991,22 @@ function addFam(n) { S.fam = Math.max(0, Math.min(100, S.fam + n)); }
 function addEnergy(n) { S.energy = Math.max(0, Math.min(100, S.energy + n)); }
 
 /* ---------- الصبح: خمس نبضات ---------- */
+/* فتحة الصبح: صيغة كل يوم، ومابتتكررش قبل خمس أيام */
+function morningOpen() {
+  var v = "mn_o" + ((((S.day || 1) - 1) % 5) + 1);
+  if (!lineHasAudio(v)) return ["mn_01", "mn_02"];   // لحد ما التسجيل يوصل
+  return [v];
+}
 function morningBeats() {
-  return amb("kitchen_cook_loop").then(function () { return sfx("alarm"); })
-    .then(function () { return narr([["mn_01","mn_02"]]); })
+  return sfx("alarm")
+    .then(function () { return narr([morningOpen()]); })
     .then(function () {
       return beat("bt_rise_q", [
         { l: "أقوم على طول", v: "now", say: "bt_rise_yes", do: function () { addEnergy(3); addRep(1); } },
         { l: "خمس دقايق كمان", v: "late", say: "bt_rise_late", do: function () { addEnergy(-2); } }
       ]);
     })
-    .then(function () { return sfx("water"); })
-    .then(function () { return sfx("kitchen_cook"); })
-    .then(function () { return sfx("wardrobe"); })
-    .then(function () { return sfx("fragrance"); })
+    .then(function () { return sfxRun(["water", "kitchen_cook", "wardrobe", "fragrance"], 900); })
     .then(function () { return narr([["mn_03"],["mn_mom_cook"],["mn_05"]], "كمّل", false, 4); })
     .then(function () {
       return beat("bt_dress_q", [
@@ -1879,14 +2018,17 @@ function morningBeats() {
     .then(function () {
       return beat("bt_salam_q", [
         { l: "أبوك", v: "dad", say: "bt_salam_dad", do: function () { addFam(3); } },
-        { l: "أمك", v: "mom", say: "bt_salam_mom", do: function () { addFam(3); addEnergy(1); } }
+        { l: "أمك", v: "mom", say: "bt_salam_mom", do: function () {
+            addFam(3); addEnergy(1);
+            // حاجة على النار: بتسمعها وإنت بتسلّم، وبعد شوية بتسكت
+            amb("kitchen_cook_loop");
+            setTimeout(function () { ambStop("kitchen_cook_loop"); }, 9000);
+          } }
       ]);
     })
     .then(function () { return sfx("steps_wood"); })
     .then(function () { return ambStop("kitchen_cook_loop"); })
-    .then(function () { return sfx("door_open"); })
-    .then(function () { return sfx("slippers"); })
-    .then(function () { return sfx("steps_gravel"); })
+    .then(function () { return sfxRun(["door_open", "slippers", "steps_gravel"], 800); })
     .then(function () { return amb("amb_street"); })
     .then(function () { return amb("outside_voices"); })
     .then(function () { return sfx("car_pass_by"); })
@@ -1905,8 +2047,7 @@ function morningBeats() {
         { l: "أولّع نصه", v: "half", say: "bt_light_half", sfx: "light_switch", do: function () { addMoney(3); } }
       ]);
     })
-    .then(function () { return sfx("car_horn"); })
-    .then(function () { return sfx("chair"); })
+    .then(function () { return sfxRun(["car_horn", "chair"], 700); })
     .then(function () { return narr([["mn_15"]]); });
 }
 
@@ -2253,6 +2394,7 @@ function homeScene(){
 }
 function reprimandScene(){
   music("sad");
+  musicBit("mx_sad");
   var who = whoAsks();
   var loss = S.flags.reprimand && !S.flags.cheatCaught;
   var line = who==="father" ? (S.gender==="m"?"sc_father":"sc_father_f")
@@ -2391,6 +2533,7 @@ function dayTwo(){
   S.flags.stockShort = 1;
   updMeters();
   music("tense");
+  musicBit("mx_sus");
   curQueue=[dayCounter(2)];
   return say(curQueue)
     .then(function(){
@@ -2486,7 +2629,7 @@ function dayLoopIntro(){
   setScene("أيام جاية");
   curQueue=["lp_end"];
   return say(curQueue)
-    .then(function(){ saveGame(); })
+    .then(function(){ advanceDay(); })
     .then(function(){
       return choose([
         {label:"أكمّل يوم تاني",value:"more",say:"ch_38"},
@@ -2499,9 +2642,13 @@ function dayLoopIntro(){
     });
 }
 
-function loopDay(){
+/* اليوم اللي خلص بيتسجّل على طول: لو قفل اللعبة عند السؤال، بيرجع بكرة مش النهاردة */
+function advanceDay(){
   S.day+=1;
   S.cal=addDays(S.cal,1);
+  saveGame();
+}
+function loopDay(){
   return enterDay(false);
 }
 /* فتح اليوم: من هنا بيبدأ اليوم، ومن هنا بيكمّل الحفظ */
@@ -2574,6 +2721,7 @@ function unitTeach(){
 /* ---------- الضابط سامي: تفتيش ---------- */
 function unitOfficer(){
   setScene("تفتيش");
+  sfx("tx_pol");
   return narr([["off_in"],["in_off_1"]]).then(function(){
     return narr([["q1_01"]]).then(function(){
       return choose([
@@ -2737,22 +2885,52 @@ var RARE = [
   { line: "ev_water",   snd: "tx_ap", flag: "rWater" },
   { line: "ev_empty",   snd: "tx_x",  flag: "rEmpty" },
   { line: "ev_fridge",  snd: "tx_o",  flag: "rFridge" },
-  { line: "ev_left",    snd: "tx_c5", flag: "rLeft" }
+  { line: "ev_left",    snd: "tx_c5", flag: "rLeft" },
+  { snd: "tx_amb", flag: "rAmb", quiet: 3 }
 ];
+/* عربية إسعاف: مرة في الأسبوع، مش في يوم الفجر */
+function ambOK() {
+  var f = poolFlags();
+  if (f.fajrDay) return false;
+  if (f.lastAmb && (S.day - f.lastAmb) < 7) return false;
+  return true;
+}
+/* الشارع بيسكت: صمت طويل، مش صوت ورا صوت */
+function ambQuiet(n) {
+  if (window.__ev) window.__ev.push("amb:" + S.day);
+  var p = sfx("tx_amb");
+  for (var i = 0; i < n; i++) {
+    p = p.then(function () { return wait(1500); })
+         .then(function () { return sfx("tx_empty"); })
+         .then(function () { return wait(1900); });
+  }
+  return p;
+}
+var FORCE_AMB = /[?&]amb=1/.test(location.search);
 function shopBeat() {
   if (RUN_OVER || ON_GATE || PANEL_DEPTH > 0) return Promise.resolve();
   var f = poolFlags();
+  if (FORCE_AMB && !f.rAmb && ambOK()) {
+    f.rAmb = 1; f.lastAmb = S.day; f.rDayDone = 1; TEX_N++;
+    if (window.__tex) window.__tex.push("tx_amb");
+    return ambQuiet(3);
+  }
   var now = Date.now();
   if (!TEST && now - TEX_LAST < 2500) return Promise.resolve();
   TEX_LAST = now;
   // حدث نادر بالكلام: مرة واحدة في اليوم
   if (!f.rDayDone) {
-    var avail = RARE.filter(function (x) { return !f[x.flag]; });
+    var avail = RARE.filter(function (x) {
+      if (f[x.flag]) return false;
+      if (x.quiet && !ambOK()) return false;
+      return true;
+    });
     if (avail.length) {
       var e = avail[Math.floor(Math.random() * avail.length)];
       f[e.flag] = 1; f.rDayDone = 1;
       TEX_N++;
-      if (window.__tex) window.__tex.push(e.line);
+      if (window.__tex) window.__tex.push(e.line || e.snd);
+      if (e.quiet) { f.lastAmb = S.day; return ambQuiet(e.quiet); }
       return say([e.line]).then(function () { return sfx(e.snd); });
     }
   }
@@ -3008,10 +3186,32 @@ function unitPlain(){
     })
 }
 
+/* الفجر: مشهد واحد كل أسبوع، مفيش فيه مكسب ولا خسارة */
+function fajrScene() {
+  setScene("الفجر");
+  if (window.__ev) window.__ev.push("fajr:" + S.day);
+  curQueue = ["fj_01"];
+  return sfx("fj_adhan")
+    .then(function () { return say(["fj_01", "fj_02"]); })
+    .then(function () { return say(["fj_03", "fj_04"]); })
+    .then(function () { return say(["fj_05", "fj_06"]); })
+    .then(function () { return say(["fj_07"]); });
+}
+function fajrDay() {
+  var f = poolFlags();
+  if (f.fajrDay) return false;
+  var r = rentState();
+  if (S.day >= r.dueDay) return false;                 // مش يوم إيجار
+  if (S.day < 3 || S.day % 7 !== 3) return false;      // مرة كل أسبوع، ومش يوم الإيجار (8، 15، 22)
+  var L = S.dayLog && S.dayLog[S.dayLog.length - 1];
+  if (L && (L.over || L.rep < 40)) return false;       // مش بعد يوم وحش
+  return true;
+}
+
 function enterDay(fromResume){
   var _f = poolFlags();
   _f.rDayDone = 0;
-  ["rCall","rCrowd","rArgue","rScoot","rWater","rEmpty","rFridge","rLeft"].forEach(function (k) { _f[k] = 0; });
+  ["rCall","rCrowd","rArgue","rScoot","rWater","rEmpty","rFridge","rLeft","rAmb","fajrDay"].forEach(function (k) { _f[k] = 0; });
   TEX_LAST = 0;
   updMeters();
   saveGame();
@@ -3027,6 +3227,9 @@ function enterDay(fromResume){
   }
   curQueue=[dayCounter(S.day)];
   return pre.then(function(){ return (fromResume ? Promise.resolve() : say(curQueue)); })
+    .then(function(){
+      if (fajrDay()) { var _f = poolFlags(); _f.fajrDay = 1; return fajrScene(); }
+    })
     .then(morningScene)
     .then(function(){ setScene("يوم "+S.day); curQueue=["lp_01"]; return amb("fridge"); })
     .then(function(){ return amb("amb_shop"); })
@@ -3072,7 +3275,7 @@ function enterDay(fromResume){
     .then(function(){ return ambStop("amb_shop"); })
     .then(function(){ return amb("amb_street"); })
     .then(function(){ S.rep=Math.max(0,Math.min(100,S.rep)); updMeters(); })
-    .then(function(){ return say(["lp_close_01","lp_close_02"].concat(nightVar())); })
+    .then(function(){ var nv = nightVar(); if (nv.indexOf("ni_4") >= 0) musicBit("mx_myst"); return say(["lp_close_01","lp_close_02"].concat(nv)); })
     .then(function(){ return shopBeat(); })
     .then(function(){
       return beat("bt_count_q", [
@@ -3101,7 +3304,7 @@ function enterDay(fromResume){
       if (RUN_OVER) return;
       S.dayLog.push({day:S.day, over:S.chargedOver, rep:S.rep, rain:S.flags.weather==="rain"});
       if (S.dayLog.length > 60) S.dayLog.shift();
-      saveGame();
+      advanceDay();
     })
     .then(function(){
       if (RUN_OVER) return;
@@ -3346,7 +3549,7 @@ function gateRender() {
     extra.type = "button";
     extra.textContent = "في تحديث جديد — حدّث";
     extra.setAttribute("aria-label", "في تحديث جديد للعبة، اضغط للتحديث");
-    extra.addEventListener("click", applyUpdate);
+    extra.addEventListener("click", function () { offerUpdate(); });
     $choices.appendChild(extra);
   }
   b.focus();
@@ -3386,7 +3589,7 @@ function gateBody() {
   }
   if (TEST) autoTest();
 }
-window.__err=[];window.__dbg=[];
+window.__err=[];window.__dbg=[];window.__ev=[];
 window.addEventListener("error",function(e){ var m=String(e.message||e)+" @"+(e.filename||"")+":"+(e.lineno||""); window.__err.push(m); var d=document.getElementById("trace"); if(d) d.textContent+="\nFATAL "+m; });
 window.addEventListener("unhandledrejection",function(e){ var m="REJ:"+String(e.reason&&e.reason.stack||e.reason); window.__err.push(m); var d=document.getElementById("trace"); if(d) d.textContent+="\nFATAL "+m; });
 function autoTest() {
@@ -3395,7 +3598,7 @@ function autoTest() {
   function dump() {
     d.textContent = "CLICKS=" + clicks + "\nMISSING=" + JSON.stringify(window.__missing || []) +
       "\nIDS=" + ((window.__ids || []).length) + "\nSCENE=" + $scene.textContent +
-      "\nLAT=" + JSON.stringify((window.__lat||[]).slice(0,40)) + "\nUNIQIDS=" + JSON.stringify(Object.keys(window.__uniq||{})) + "\nTICKS=" + (window.__ticks||0) + " BTNS=" + $choices.querySelectorAll("button").length + "\nERR=" + JSON.stringify(window.__err||[]) + "\nDBG=" + JSON.stringify((window.__dbg||[]).slice(-25)) + "\n---\n" + trace.slice(-40).join("\n");
+      "\nLAT=" + JSON.stringify((window.__lat||[]).slice(0,40)) + "\nUNIQIDS=" + JSON.stringify(Object.keys(window.__uniq||{})) + "\nTICKS=" + (window.__ticks||0) + " BTNS=" + $choices.querySelectorAll("button").length + "\nERR=" + JSON.stringify(window.__err||[]) + "\nSAVEDAY=" + ((function(){ var g = loadGame(); return g ? g.day : 0; })()) + "\nEV=" + JSON.stringify(window.__ev||[]) + "\nDBG=" + JSON.stringify((window.__dbg||[]).slice(-25)) + "\n---\n" + trace.slice(-40).join("\n");
   }
   function tick() {
     window.__ticks = (window.__ticks||0)+1;
