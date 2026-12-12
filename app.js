@@ -1099,6 +1099,17 @@ function priceGate() {
     var n = priceNotice(j);
     if (!n) return false;
     if (PANEL_DEPTH > 0) return false;
+    // أول تشغيل: مفيش حفظ ومفيش سعر متطبّق ولا متجاهل قبل كده.
+    // مفيش حاجة نسأل عنها لسا، فالأسعار بتتطبّق بهدوء والمباراة بتبدأ.
+    var firstRun = false;
+    try {
+      firstRun = !localStorage.getItem(SAVE_KEY) && !priceStore(PRICE_KEYS.applied) && !priceStore(PRICE_KEYS.ignored);
+    } catch (e) { firstRun = false; }
+    if (firstRun) {
+      applyPrices(n);
+      if (!PRICES_TEST) priceStoreSet(PRICE_KEYS.applied, n.date);
+      return false;
+    }
     return showPriceNotice(n).then(function () { return true; });
   }).catch(function () { return false; });
 }
