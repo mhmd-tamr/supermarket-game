@@ -89,7 +89,7 @@ var TCODE = { hadi: "ha", had: "hd", wadud: "wd" };
 var BANK = {};
 var PRELOAD_Q = [];
 var PRELOAD_ACTIVE = 0;
-var PRELOAD_MAX = 6;
+var PRELOAD_MAX = 4;   // أربع ملفات في الهوا على الأكتر، عشان الموبايل والنت
 
 var INTRO_IDS = ["i_01","i_02","i_03","i_04","i_05","nt_age","nt_risk","i_06",
  "w_01","w_02","w_06","w_07","w_08","w_09","n_01","n_03","g_01","g_m","g_f",
@@ -137,6 +137,13 @@ function pump() {
   }
 }
 
+/* بنجهّز اللي جاي: أول ستة سطور من المشهد الحالي، أو الجولة اللي بعدها */
+function prefetch(ids) {
+  var list = [].concat(ids).filter(Boolean).slice(0, 6);
+  if (!list.length) return;
+  preload(list, true);
+}
+
 function preload(ids, urgent) {
   var list = [].concat(ids);
   for (var i = list.length - 1; i >= 0; i--) {
@@ -149,9 +156,8 @@ function preload(ids, urgent) {
 }
 
 function preloadAll() {
-  var ids = Object.keys(LINES);
+  // بنجيب أول مشهد بس، والباقي بيتجاب قبل ما يحتاجه بلحظة
   preload(INTRO_IDS, true);
-  preload(ids.filter(function (i) { return INTRO_IDS.indexOf(i) < 0; }), false);
   SFX_NAMES.forEach(function (n) {
     if (BANK[n]) return;
     var el = new Audio(sfxFile(n));
@@ -1192,6 +1198,7 @@ function say(ids) {
   var q = [].concat(ids);
   if (PENDING_SCENE) { q = [PENDING_SCENE].concat(q); PENDING_SCENE = null; }
   var gen = SKIP_TOKEN;   // التخطي بيقطع الجولة دي بس
+  if (q.length > 1) prefetch(q.slice(1));   // باقي الجولة بتتجاب وهي بتتكلم
   var p = Promise.resolve();
   q.forEach(function (id) { p = p.then(function () { return speak(id, gen); }); });
   return p;
@@ -1215,6 +1222,7 @@ function narr(parts, label, tailPress, maxIds){
       if (big && !extra && part.length <= 2) { chunk=chunk.concat(part); n+=part.length; extra=true; continue; }
       q.unshift(part); break;
     }
+    if (q.length) prefetch([].concat(q[0], q[1] || []).slice(0, 6));
     return say(chunk).then(function(){
       var last = (!q.length && !PENDING_SCENE);
       var more = !last || (tailPress && !tailFired);
