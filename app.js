@@ -16,7 +16,7 @@ var SFX = {
   bag:            { f: "bag.mp3",            g: 0.90, d: "شنطة بلاستيك" },
   drawer:         { f: "drawer.mp3",         g: 0.95, d: "درج الكاشير" },
   coin:           { f: "coin.mp3",           g: 0.85, d: "عملات في الدرج" },
-  shutter:        { f: "shutter.mp3",        g: 0.90, d: "شيشة المحل" },
+  shutter:        { f: "shutter.mp3",        g: 0.90, d: "باب المحل" },
   key:            { f: "key.mp3",            g: 0.80, d: "مفتاح" },
   steps:          { f: "steps.mp3",          g: 0.70, d: "خطاوي" },
   steps_gravel:   { f: "steps_gravel.mp3",   g: 0.75, d: "خطاوي على الأسفلت" },
@@ -201,13 +201,19 @@ function playSlot(id, isSfx) {
     el.addEventListener("ended", onEnd);
     el.addEventListener("error", onErr);
     el.playbackRate = (rate && rate > 0) ? rate : 1;
+    try { el.preservesPitch = true; el.mozPreservesPitch = true; el.webkitPreservesPitch = true; } catch (e) {}
     el.volume = isSfx ? Math.min(1, SET.sfx * (slot.gain === undefined ? 1 : slot.gain)) : SET.voice;
     try { el.currentTime = 0; } catch (e) {}
     CUR_FIN = fin; el.__fin = fin;
     el.addEventListener("timeupdate", function () {
       if (el.duration && el.currentTime >= el.duration - 0.08) fin(true);
     });
-    guard = setTimeout(function () { fin(true); }, 8000);
+    // الحارس بيتحسب من طول السطر والسرعة، مش رقم ثابت
+    var guardMs = 8000;
+    if (isFinite(el.duration) && el.duration > 0) {
+      guardMs = Math.max(8000, (el.duration * 1000 / (rate || 1)) + 3000);
+    }
+    guard = setTimeout(function () { fin(true); }, guardMs);
     var p;
     try { p = el.play(); } catch (e) { fin(false); return; }
     if (p && p.then) p.then(function () { AUDIO_OK = true; }, function () { AUDIO_OK = false; });
@@ -632,15 +638,32 @@ function aboutScene() {
 
 /* ============ الإعدادات: بتتحفظ ============ */
 var SET_KEY = "mahal_settings_v1";
-var DEFAULTS = { voice: 1.0, sfx: 0.85, music: 0.16, amb: true, speed: 1.0 };
+/* السرعات: الاسم المسجّل + المعامل الحقيقي. من الأبطأ للأسرع. */
+var SPEEDS = [
+  { v: 1.0, id: "set_slow", txt: "بطيء" },
+  { v: 1.2, id: "set_normal", txt: "عادي" },
+  { v: 1.4, id: "set_fast", txt: "سريع" },
+  { v: 1.6, id: "set_very_fast", txt: "سريع جداً" }
+];
+var SPEED_DEFAULT = 1.2;
+function speedIdx(v) {
+  var best = 0, d = 1e9;
+  SPEEDS.forEach(function (x, i) { var n = Math.abs(x.v - v); if (n < d) { d = n; best = i; } });
+  return best;
+}
+function speedName() { return SPEEDS[speedIdx(SET.speed)].txt; }
+function volWord(v) { return v <= 0.01 ? "مقفول" : Math.round(v * 100) + "%"; }
+var DEFAULTS = { voice: 1.0, sfx: 0.85, music: 0.16, amb: true, speed: SPEED_DEFAULT, spd2: true };
 
 var SET = (function () {
-  var s = { voice: 1.0, sfx: 0.85, music: 0.16, amb: true, speed: 1.0 };
+  var s = { voice: 1.0, sfx: 0.85, music: 0.16, amb: true, speed: SPEED_DEFAULT, spd2: true };
   try {
     var raw = localStorage.getItem(SET_KEY);
     if (raw) {
       var j = JSON.parse(raw);
       for (var k in s) if (j[k] !== undefined) s[k] = j[k];
+      // إعدادات من نسخة قديمة: سرعتها القديمة هي البطيئة، بنرفعها مرة واحدة
+      if (!j.spd2) { s.speed = SPEED_DEFAULT; s.spd2 = true; }
     }
   } catch (e) {}
   return s;
@@ -817,13 +840,14 @@ function showPriceNotice(n) {
   });
 }
 function priceGate() {
-  if (PRICES_CHECKED) return Promise.resolve();
+  if (PRICES_CHECKED) return Promise.resolve(false);
   PRICES_CHECKED = true;
   return fetchPrices().then(function (j) {
     var n = priceNotice(j);
-    if (!n) return;
-    return showPriceNotice(n);
-  }).catch(function () {});
+    if (!n) return false;
+    if (PANEL_DEPTH > 0) return false;
+    return showPriceNotice(n).then(function () { return true; });
+  }).catch(function () { return false; });
 }
 
 /* ============ لوحة مفتوحة: اليوم يستنى ============ */
@@ -853,14 +877,24 @@ function panelClosed(afterFn) {
   }
   // فيه اختيار كان على الشاشة: بنرجّعه مكانه، مش بنروح لشاشة البداية
   if (PENDING_CHOICE) { try { PENDING_CHOICE(); } catch (e) {} return; }
+  if (PANEL_PARKED) { var pk = PANEL_PARKED; PANEL_PARKED = null; try { pk(); } catch (e) {} return; }
   // فيه حاجة مستنية القفل: هتكمّل لوحدها
   if (waiting) return;
   if (afterFn) { try { afterFn(); } catch (e) {} }
 }
 
+var PANEL_PARKED = null;
 function openPanel(sceneFn, afterFn) {
   panelHold();
   if (!SCENE_BEFORE_PANEL) SCENE_BEFORE_PANEL = $scene.textContent;
+  // زراير الشاشة اللي فاتت بتتشال قبل ما اللوحة تبدأ: مفيش زرار قديم شغال تحتها
+  $choices.innerHTML = "";
+  NOTICE_CANCEL = true;   // إشعار التحديث بيسكت لو اللاعب فتح لوحة في نصه
+  // الكلام الشغال بيتقطع: اللوحة هي اللي بتتكلم لوحدها
+  stopVoice();
+  SKIP_TOKEN++;
+  GATE_CANCEL = true;
+  if (PENDING_CHOICE) { PANEL_PARKED = PENDING_CHOICE; PENDING_CHOICE = null; }
   var done = false;
   function end() {
     if (done) return; done = true;
@@ -917,15 +951,14 @@ function clearSave(confirmed) {
 /* يطبّق الإعدادات على التشغيل */
 function applySettings() {
   rate = SET.speed;
-  if (MUSIC.el) MUSIC.el.volume = SET.amb === false ? SET.music : SET.music;
+  if (MUSIC.el) MUSIC.el.volume = SET.music;
   var r = document.getElementById("b-rate");
   if (r) {
-    var names = { 1: "عادي", 0.85: "بطيء", 1.15: "سريع" };
-    r.textContent = "السرعة: " + (names[SET.speed] || "عادي");
+    r.textContent = "السرعة: " + speedName();
+    r.setAttribute("aria-label", "سرعة الكلام، دلوقتي " + speedName() + ". اضغط تغيّرها");
   }
 }
 
-var LBL = { 1: "عادي", 0.85: "بطيء", 1.15: "سريع" };
 function volName(v) {
   if (v <= 0.01) return "set_off";
   if (v >= 0.95) return "set_more";
@@ -933,126 +966,172 @@ function volName(v) {
   return "set_on";
 }
 
+var RESTARTED = false;
+/* لوحة السرعة: بتقول السرعة الحالية، وبتسمّع السرعة الجديدة على طول */
+var SPEED_PAINT = null;
+function speedStep(d) {
+  var i = speedIdx(SET.speed) + d;
+  if (i < 0) { pSay(["spd_min"]); return; }
+  if (i > SPEEDS.length - 1) { pSay(["spd_max"]); return; }
+  SET.speed = SPEEDS[i].v; SET.spd2 = true; saveSettings(); applySettings();
+  announce("سرعة الكلام: " + SPEEDS[i].txt);
+  if (SPEED_PAINT) SPEED_PAINT(d > 0 ? 0 : 1);
+  pSay([SPEEDS[i].id]).then(function () { return pSay(["set_sample"]); });
+}
+function enterSpeed(onBack) {
+  function mk(t, l, f) {
+    var b = document.createElement("button");
+    b.type = "button"; b.textContent = t;
+    b.setAttribute("aria-label", l);
+    b.addEventListener("click", f);
+    return b;
+  }
+  function paintSp(keep) {
+    $choices.innerHTML = "";
+    $choices.appendChild(mk("أسرع", "أسرع. سرعة الكلام دلوقتي " + speedName(), function () { speedStep(1); }));
+    $choices.appendChild(mk("أبطأ", "أبطأ. سرعة الكلام دلوقتي " + speedName(), function () { speedStep(-1); }));
+    $choices.appendChild(mk("تمام", "تمام، ارجع", function () { if (onBack) onBack(); }));
+    var list = $choices.querySelectorAll("button");
+    var f = list[Math.min(keep || 0, list.length - 1)];
+    if (f) f.focus();
+  }
+  SPEED_PAINT = paintSp;
+  paintSp(0);
+  pSay(["set_speed"])
+    .then(function () { return pSay([SPEEDS[speedIdx(SET.speed)].id]); })
+    .then(function () { return pSay(["set_sample"]); });
+}
+
 function settingsScene() {
   setScene("الإعدادات");
-  return pSay(["set_open"]).then(function () {
-    return new Promise(function (resolve) {
-      function paint() {
-        $choices.innerHTML = "";
-        var items = [
-          { l: "صوت الكلام: " + (SET.voice <= 0.01 ? "مقفول" : Math.round(SET.voice * 100) + "%"), a: "ضبط صوت الكلام", k: "voice" },
-          { l: "المؤثرات: " + (SET.sfx <= 0.01 ? "مقفول" : Math.round(SET.sfx * 100) + "%"), a: "ضبط صوت المؤثرات", k: "sfx" },
-          { l: "الموسيقى: " + (SET.music <= 0.01 ? "مقفول" : Math.round(SET.music * 100) + "%"), a: "ضبط الموسيقى", k: "music" }
-        ];
-        items.forEach(function (it, i) {
-          var b = document.createElement("button");
-          b.type = "button";
-          b.textContent = (i + 1) + ". " + it.l;
-          b.setAttribute("aria-label", "اختيار " + (i + 1) + ": " + it.a + ". القيمة الحالية " + it.l);
-          b.addEventListener("click", function () { adjust(it.k); });
-          $choices.appendChild(b);
-        });
-        var vb = document.createElement("button");
-        vb.type = "button"; vb.textContent = "النسخة: " + verText();
-        vb.setAttribute("aria-label", "النسخة الحالية " + verText() + ". اضغط تسمعها");
-        vb.addEventListener("click", function () { say(verSay()); });
-        $choices.appendChild(vb);
-        if (S && S.day >= 1) {
-          var rs = document.createElement("button");
-          rs.type = "button"; rs.textContent = "ابدأ من جديد";
-          rs.setAttribute("aria-label", "ابدأ لعبة جديدة من الأول. ده هيمسح التقدم الحالي");
-          rs.addEventListener("click", function () {
-            pSay(["rs_restart_q"]).then(function () {
-              $choices.innerHTML = "";
-              var y = document.createElement("button");
-              y.type = "button"; y.textContent = "أيوة، امسح كل حاجة";
-              y.setAttribute("aria-label", "أيوة، امسح كل التقدم وابدأ من الأول");
-              y.addEventListener("click", function () {
-                PENDING_CHOICE = null;
-                clearSave(true);
-                S = newState(); S.started = true;
-                $choices.innerHTML = "";
-                pSay(["rs_restart_ok"]).then(gate);
-              });
-              var n = document.createElement("button");
-              n.type = "button"; n.textContent = "لأ، رجوع";
-              n.setAttribute("aria-label", "لأ، رجوع من غير ما نمسح حاجة");
-              n.addEventListener("click", function () {
-                pSay(["rs_restart_no"]).then(function () { $choices.innerHTML = ""; paint(); });
-              });
-              $choices.appendChild(y); $choices.appendChild(n);
-              n.focus();
-            });
-          });
-          $choices.appendChild(rs);
-        }
-        var more = document.createElement("button");
-        more.type = "button"; more.textContent = "خيارات تانية";
-        more.setAttribute("aria-label", "خيارات إضافية: صوت المكان وسرعة الكلام");
-        more.addEventListener("click", function () { $choices.innerHTML = ""; paint2(); });
-        $choices.appendChild(more);
-        var back = document.createElement("button");
-        back.type = "button"; back.textContent = "رجوع";
-        back.setAttribute("aria-label", "رجوع");
-        back.addEventListener("click", function () { $choices.innerHTML = ""; resolve(pSay(["set_close"])); });
-        $choices.appendChild(back);
-        var f = $choices.querySelector("button"); if (f) f.focus();
-      }
-      function paint2() {
-        $choices.innerHTML = "";
-        var b1 = document.createElement("button");
-        b1.type = "button";
-        b1.textContent = "صوت المكان: " + (SET.amb ? "شغال" : "مقفول");
-        b1.setAttribute("aria-label", "صوت الشارع والمحل، دلوقتي " + (SET.amb ? "شغال" : "مقفول"));
-        b1.addEventListener("click", function () {
+  return new Promise(function (resolve) {
+    function mk(text, label, fn) {
+      var b = document.createElement("button");
+      b.type = "button"; b.textContent = text;
+      b.setAttribute("aria-label", label);
+      b.addEventListener("click", fn);
+      return b;
+    }
+    function focusIdx(i) {
+      var list = $choices.querySelectorAll("button");
+      if (!list.length) return;
+      var f = list[Math.min(i || 0, list.length - 1)];
+      if (f) f.focus();
+    }
+    function closeSettings() {
+      SKIP_TOKEN++;            // كلام اللوحة اللي فاضل بيتلغي، وبعدها سطر القفل
+      $choices.innerHTML = "";
+      if (ON_GATE) { GATE_PREFIX = ["set_close"]; resolve(); }
+      else { pSay(["set_close"]).then(function () { resolve(); }); }
+    }
+    /* الزراير بتترسم على طول والكلام بعدها: مفيش زرار قديم بيفضل شغال */
+    function paint(keep) {
+      $choices.innerHTML = "";
+      [
+        { k: "voice", n: "صوت الكلام", a: "ضبط صوت الكلام" },
+        { k: "sfx", n: "المؤثرات", a: "ضبط صوت المؤثرات" },
+        { k: "music", n: "الموسيقى", a: "ضبط الموسيقى" }
+      ].forEach(function (it, i) {
+        var v = volWord(SET[it.k]);
+        $choices.appendChild(mk(
+          (i + 1) + ". " + it.n + ": " + v,
+          "اختيار " + (i + 1) + ": " + it.a + ". القيمة الحالية " + v,
+          function () { enterLevel(it.k, function () { paint(i); }); }
+        ));
+      });
+      $choices.appendChild(mk(
+        "4. سرعة الكلام: " + speedName(),
+        "اختيار 4: سرعة الكلام، دلوقتي " + speedName() + ". اضغط تغيّرها",
+        function () { enterSpeed(function () { paint(3); }); }
+      ));
+      $choices.appendChild(mk(
+        "5. خيارات تانية",
+        "اختيار 5: خيارات تانية. صوت المكان، والنسخة، والبداية من جديد",
+        function () { paint2(); }
+      ));
+      $choices.appendChild(mk("6. رجوع", "اختيار 6: رجوع", closeSettings));
+      if (keep !== null && keep !== undefined) focusIdx(keep);
+    }
+    function paint2() {
+      $choices.innerHTML = "";
+      $choices.appendChild(mk(
+        "صوت المكان: " + (SET.amb ? "شغال" : "مقفول"),
+        "صوت الشارع والمحل، دلوقتي " + (SET.amb ? "شغال" : "مقفول"),
+        function () {
           SET.amb = !SET.amb; saveSettings();
           announce("صوت المكان: " + (SET.amb ? "شغال" : "مقفول"));
-          pSay([SET.amb ? "set_on" : "set_off", "set_saved"]);
-          $choices.innerHTML = ""; paint2();
-        });
-        $choices.appendChild(b1);
-        var b2 = document.createElement("button");
-        b2.type = "button";
-        b2.textContent = "سرعة الكلام: " + (LBL[SET.speed] || "عادي");
-        b2.setAttribute("aria-label", "سرعة الكلام، دلوقتي " + (LBL[SET.speed] || "عادي"));
-        b2.addEventListener("click", function () {
-          var opts = [1.0, 0.85, 1.15];
-          var i = opts.indexOf(SET.speed);
-          SET.speed = opts[(i + 1) % opts.length];
-          saveSettings(); applySettings();
-          announce("سرعة الكلام: " + (LBL[SET.speed] || "عادي"));
-          pSay(["set_speed", SET.speed === 0.85 ? "set_slow" : (SET.speed === 1.15 ? "set_fast" : "set_normal"), "set_saved"]);
-          $choices.innerHTML = ""; paint2();
-        });
-        $choices.appendChild(b2);
-        var b3 = document.createElement("button");
-        b3.type = "button"; b3.textContent = "رجوع";
-        b3.setAttribute("aria-label", "رجوع");
-        b3.addEventListener("click", function () { $choices.innerHTML = ""; paint(); });
-        $choices.appendChild(b3);
-        var f = $choices.querySelector("button"); if (f) f.focus();
-      }
-      function adjust(k) {
-        var steps = [0, 0.25, 0.5, 0.85, 1.0];
-        var i = 0, best = 1e9;
-        steps.forEach(function (v, idx) { if (Math.abs(v - SET[k]) < best) { best = Math.abs(v - SET[k]); i = idx; } });
-        // ينزل درجة درجة، ويرجع لأعلى لما يوصل لصفر
-        i = (i - 1 + steps.length) % steps.length;
-        var newV = steps[i], oldV = SET[k];
-        var label = k === "voice" ? "set_voice" : (k === "sfx" ? "set_sfx" : "set_music");
-        var val = newV <= 0.01 ? "set_off" : (newV >= 0.95 ? "set_more" : (newV <= 0.4 ? "set_less" : "set_on"));
-        var nameAr = k === "voice" ? "صوت الكلام" : (k === "sfx" ? "المؤثرات" : "الموسيقى");
-        announce(nameAr + ": " + (newV <= 0.01 ? "مقفول" : Math.round(newV * 100) + "%"));
-        if (k === "voice" && newV <= 0.01) {
-          // التأكيد لازم يتسمع: بنقوله بصوت مسموع، وبعد ما يخلص بنقفل
-          SET[k] = Math.max(oldV, 0.85);
-          pSay([label, val]).then(function () { SET[k] = 0; saveSettings(); paint(); });
-          return;
+          paint2();
+          pSay([SET.amb ? "set_amb" : "set_off", "set_saved"]);
         }
-        SET[k] = newV; saveSettings(); paint();
-        pSay([label, val]);
+      ));
+      $choices.appendChild(mk(
+        "النسخة: " + verText(),
+        "النسخة الحالية " + verText() + ". اضغط تسمعها",
+        function () { say(verSay()); }
+      ));
+      if (S && S.day >= 1) {
+        $choices.appendChild(mk(
+          "ابدأ من جديد",
+          "ابدأ لعبة جديدة من الأول. ده هيمسح التقدم الحالي",
+          function () { restartAsk(); }
+        ));
       }
-      paint();
+      $choices.appendChild(mk("رجوع", "رجوع للإعدادات", function () { paint(4); }));
+      focusIdx(0);
+    }
+    function restartAsk() {
+      $choices.innerHTML = "";
+      $choices.appendChild(mk(
+        "أيوة، امسح كل حاجة",
+        "أيوة، امسح كل التقدم وابدأ من الأول",
+        function () {
+          RESTARTED = true; PENDING_CHOICE = null; PANEL_PARKED = null;
+          clearSave(true);
+          S = newState(); S.started = true;
+          $choices.innerHTML = "";
+          pSay(["rs_restart_ok"]).then(function () { $choices.innerHTML = ""; resolve(); });
+        }
+      ));
+      $choices.appendChild(mk("لأ، رجوع", "لأ، رجوع من غير ما نمسح حاجة", function () { paint2(); }));
+      focusIdx(1);
+      pSay(["rs_restart_q"]);
+    }
+    function levelName(k) { return k === "voice" ? "صوت الكلام" : (k === "sfx" ? "المؤثرات" : "الموسيقى"); }
+    function levelId(k) { return k === "voice" ? "set_voice" : (k === "sfx" ? "set_sfx" : "set_music"); }
+    function levelDemo(k) {
+      if (k === "voice") return pSay(["set_sample"]);
+      if (k === "sfx") { sfx("chime_good"); return null; }
+      return null;
+    }
+    /* أعلى / أوطى: بيقول الاتجاه، وبعدها بيدوقه الصوت الجديد بنفسه */
+    function levelStep(k, d, repaint) {
+      var steps = [0.25, 0.5, 0.75, 1.0];
+      var i = 0, best = 1e9;
+      steps.forEach(function (v, j) { if (Math.abs(v - SET[k]) < best) { best = Math.abs(v - SET[k]); i = j; } });
+      var j = i + d;
+      if (j < 0 || j > steps.length - 1) { pSay([d > 0 ? "set_more" : "set_less"]); return; }
+      SET[k] = steps[j]; saveSettings();
+      announce(levelName(k) + ": " + volWord(SET[k]));
+      if (repaint) repaint(d > 0 ? 0 : 1);
+      pSay([d > 0 ? "set_more" : "set_less"]).then(function () { return levelDemo(k); });
+    }
+    function enterLevel(k, onBack) {
+      function paintLv(keep) {
+        $choices.innerHTML = "";
+        $choices.appendChild(mk("أعلى", "أعلى. " + levelName(k) + "، دلوقتي " + volWord(SET[k]),
+          function () { levelStep(k, 1, paintLv); }));
+        $choices.appendChild(mk("أوطى", "أوطى. " + levelName(k) + "، دلوقتي " + volWord(SET[k]),
+          function () { levelStep(k, -1, paintLv); }));
+        $choices.appendChild(mk("تمام", "تمام، ارجع", onBack));
+        focusIdx(keep || 0);
+      }
+      paintLv(0);
+      pSay([levelId(k)]).then(function () { return levelDemo(k); });
+    }
+    paint(null);
+    try { $scene.focus(); } catch (e) {}
+    pSay(["set_open", "set_menu"]).then(function () {
+      if (document.activeElement === $scene || document.activeElement === document.body) focusIdx(0);
     });
   });
 }
@@ -1544,7 +1623,9 @@ document.getElementById("b-step").addEventListener("click",function(){
   stopFlag=true; setTimeout(function(){ stopFlag=false; say(curQueue); },60);
 });
 document.getElementById("b-settings").addEventListener("click",function(){
-  openPanel(settingsScene, gate);
+  openPanel(settingsScene, function () {
+    if (ON_GATE || RESTARTED) { RESTARTED = false; gateReopen(GATE_PREFIX); }
+  });
 });
 document.getElementById("b-log").addEventListener("click",toggleLog);
 document.getElementById("b-notebook").addEventListener("click",function(){
@@ -1552,10 +1633,12 @@ document.getElementById("b-notebook").addEventListener("click",function(){
   openPanel(function(){ return openNotebook(); });
 });
 document.getElementById("b-rate").addEventListener("click",function(){
-  var opts=[1.0,0.85,1.15], i=opts.indexOf(rate), names={1:"عادي",0.85:"بطيء",1.15:"سريع"};
-  rate=opts[(i+1)%opts.length];
-  this.textContent="السرعة: "+names[rate];
-  this.setAttribute("aria-label","سرعة الكلام دلوقتي "+names[rate]);
+  // بيقول السرعة اللي هو عليها دلوقتي، وبعدها يزوّد أو يقلّل
+  openPanel(function () {
+    return new Promise(function (resolve) {
+      enterSpeed(function () { resolve(); });
+    });
+  });
 });
 document.addEventListener("keydown",function(e){
   var tg = e.target;
@@ -1572,6 +1655,8 @@ document.addEventListener("keydown",function(e){
     return;
   }
   if(k==="s"||k==="S"||k==="س"){ e.preventDefault(); stateSay(); return; }
+  if(k==="+"||k==="="){ e.preventDefault(); speedStep(1); return; }
+  if(k==="-"){ e.preventDefault(); speedStep(-1); return; }
   if(/^[1-9]$/.test(k)){
     var btns=$choices.querySelectorAll("button"), idx=parseInt(k,10)-1;
     if(btns[idx]){ e.preventDefault(); btns[idx].click(); }
@@ -1581,9 +1666,7 @@ window.__S = function(){ return S; };
 window.__boot = boot;
 function boot(){
   S=newState(); S.started=true; updMeters(); applySettings();
-  // لو النسخة اتغيرت من آخر مرة اللعبة اتفتحت، نقولها مرة واحدة
-  var changed = versionChanged();
-  INTRO_EXTRA = changed ? [["upd_done"]] : [];
+  INTRO_EXTRA = [];
   runIntro();
 }
 
@@ -1870,9 +1953,9 @@ function customerSayed(){
   var sp = fairPrice("sayed");
   narr([["c1_01"]])
     .then(function(){ return sfx("bell"); })
-    .then(function(){ return narr([[addrKey("sayed")],["c1_02"],["c1_03"],
+    .then(function(){ return narr([[addrKey("sayed")],["in_sayed_1"],["c1_02"],["c1_03"],
                                    priceIds("pr_say", sp),
-                                   ["c1_05"],["pr_bag_done"],["c1_07"]]); })
+                                   ["in_sayed_2"],["c1_05"],["pr_bag_done"],["c1_07"]]); })
     .then(function(){ return sfx("bag"); })
     .then(function(){ return sfx("drawer"); })
     .then(function(){ return sfx("coin"); })
@@ -1889,7 +1972,7 @@ function customerHuda(){
   narr([["c2_01"]])
     .then(function(){ return sfx("bell"); })
     .then(function(){ return sfx("intuition"); })
-    .then(function(){ return narr([[addrKey("huda")],["c2_02"],["c2_03"],["c2_q"],["nt_price"],["pr_huda_ask"]]); })
+    .then(function(){ return narr([[addrKey("huda")],["in_huda_1"],["c2_02"],["c2_03"],["c2_q"],["nt_price"],["pr_huda_ask"]]); })
     .then(function(){
       return choose([
         {label:fairPrice("huda") + " جنيه — نفس سعر عمو سيد",value:"fair",
@@ -1920,7 +2003,7 @@ function hudaOver(){
     .then(function(){ return sfx("bag"); })
     .then(function(){ return sfx("drawer"); })
     .then(function(){ return sfx("coin"); })
-    .then(function(){ return narr([["pr_over_react"],["c2_over_02"]]); })
+    .then(function(){ return narr([["pr_over_react"],["in_huda_2"],["c2_over_02"]]); })
     .then(function(){
       S.money+=op; recordPrice("huda", op); S.rep-=12; updMeters();
       return sfx("chime_bad");
@@ -1936,7 +2019,7 @@ function customerKarim(){
     ? ["c3_01","c3_02"]
     : ["c3_01","c3_fair_01","c3_fair_02","c3_fair_03"];
   curQueue=[intro[0]];
-  var parts = [[intro[0]],[addrKey("karim")]];
+  var parts = [[intro[0]],[addrKey("karim")],["in_karim_1"]];
   if (over) {
     parts.push(["c3_02"], priceIds("pr_heard", hudaPaid), priceIds("pr_sayed_pays", sayedPaid),
                ["pr_sayed_long"],["pr_why"]);
@@ -2461,6 +2544,7 @@ function gameOver(msg){
 var RESUME_TRIED = false;
 var GATE_SPOKE = false, GATE_SPEAKING = false, ON_GATE = false;
 var GATE_TRIES = 0, GATE_REPAINT = false, GATE_CANCEL = false;
+var GATE_PREFIX = [], GATE_CHAIN = false;
 function openingLines() {
   // راجع يكمّل؟ سطر تاني خالص، من غير «اضغط أي زرار تبدأ»
   // البوابة بتتكلم دايمًا على التحميل: «رجعنا» لو فيه حفظ، أو الترحيب لو جديد
@@ -2490,7 +2574,9 @@ function gateSpeak() {
   if (GATE_TRIES >= 2) return Promise.resolve();
   GATE_TRIES++;
   GATE_SPEAKING = true;
-  return sayGate(openingLines()).then(function () {
+  var q = (GATE_PREFIX || []).concat(openingLines());
+  GATE_PREFIX = [];
+  return sayGate(q).then(function () {
     GATE_SPEAKING = false;
     if (AUDIO_OK) GATE_SPOKE = true;
   });
@@ -2535,13 +2621,64 @@ function resumeGame(saved) {
 function gate() {
   return gateBody();
 }
-function gateBody() {
-  ON_GATE = true;
-  GATE_CANCEL = false;
-  setScene(GAME_NAME);
-  if (!TEST) { try { preloadAll(); } catch (e) {} }
-  // مفيش استكمال من غير ضغطة: الصوت بيتقفل قبل أي لمسة
-  $narr.textContent = "لعبة سوبر ماركت صوتية. كلها بالسمع.";
+/* ============ إشعار النسخة: اللي اتغير من آخر نسخة شغّلها ============ */
+/* كل نسخة بتزوّد سطرها هنا: v = النسخة، ids = السطور المسجّلة اللي بتوصف التغيير */
+var NOTES_BASE = "1.22.4";            // أول نسخة فيها الإشعار ده
+var NOTES_IGNORED = "mahal_notes_ignored";
+var NOTES_TEST = /[?&]notes=test/.test(location.search);
+var VERSION_NOTES = [
+  { v: "1.23.0", ids: ["upd_n_speed", "upd_n_door", "upd_n_notice"] }
+];
+var NOTICE_DONE = false, NOTICE_CANCEL = false;
+/* سطر سطر، وبطّل لو حد فتح لوحة في النص */
+function noticeSay(ids) {
+  var q = [].concat(ids), p = Promise.resolve();
+  q.forEach(function (id) {
+    p = p.then(function () {
+      if (NOTICE_CANCEL) return null;
+      return say([id]);
+    });
+  });
+  return p;
+}
+function versionNotice() {
+  if (NOTICE_DONE) return Promise.resolve(false);
+  NOTICE_DONE = true;
+  if (TEST && !NOTES_TEST) return Promise.resolve(false);
+  var seen = seenVersion() || NOTES_BASE;
+  var items = VERSION_NOTES.filter(function (e) { return NOTES_TEST || newer(e.v, seen); });
+  if (!items.length) { markVersion(); return Promise.resolve(false); }
+  var last = items[items.length - 1].v;
+  if (!NOTES_TEST && priceStore(NOTES_IGNORED) === last) { markVersion(); return Promise.resolve(false); }
+  var ids = [];
+  items.forEach(function (e) { ids = ids.concat(e.ids); });
+  var extra = ids.length > 3;
+  ids = ids.slice(0, 3);
+  if (extra) ids.push("upd_more2");
+  if (window.__notice) window.__notice.push(last);
+  return noticeSay(["upd_done"].concat(ids).concat(["upd_q"])).then(function () {
+    if (NOTICE_CANCEL) return "cancel";
+    return choose([
+      { label: "حدّث دلوقتي", value: "now", say: "opt_44" },
+      { label: "لاحقاً", value: "later", say: "opt_43" },
+      { label: "الغي", value: "ignore", say: "opt_42" }
+    ]);
+  }).then(function (v) {
+    if (v === "cancel") return false;               // اللوحة قطعته: هيسأله المرة الجاية
+    if (v === "later") { noticeSay(["upd_later"]); return true; }  // مش بنسجّل حاجة
+    if (!NOTES_TEST) markVersion();
+    if (v === "ignore") {
+      if (!NOTES_TEST) priceStoreSet(NOTES_IGNORED, last);
+      noticeSay(["upd_ignore"]);
+      return true;
+    }
+    noticeSay(["upd_apply"]).then(function () { if (!NOTICE_CANCEL) applyUpdate(); });
+    return true;
+  });
+}
+
+/* زراير البوابة بس: بتترسم من غير كلام */
+function gateRender() {
   $choices.innerHTML = "";
   var saved2 = loadGame();
   var b = document.createElement("button");
@@ -2556,43 +2693,65 @@ function gateBody() {
       $choices.innerHTML = "";
       var sv = loadGame();
       if (sv) { return resumeGame(sv); }
-      // مفيش حفظ؟ يبقى نبدأ عادي
       preloadAll(); musicInit(); music("calm"); boot();
     });
   } else {
     b.textContent = "ابدأ اللعبة";
     b.setAttribute("aria-label", "ابدأ اللعبة");
-    b.addEventListener("click", function () { stopGate(); ON_GATE = false; $choices.innerHTML = ""; preloadAll(); musicInit(); music("calm"); boot(); });
+    b.addEventListener("click", function () {
+      stopGate(); ON_GATE = false; $choices.innerHTML = "";
+      preloadAll(); musicInit(); music("calm"); boot();
+    });
   }
   $choices.appendChild(b);
   var ab = document.createElement("button");
   ab.type = "button"; ab.textContent = "عن اللعبة";
   ab.setAttribute("aria-label", "عن اللعبة");
-  ab.addEventListener("click", function () { stopGate(); $choices.innerHTML = ""; openPanel(aboutScene, gate); });
+  ab.addEventListener("click", function () {
+    stopGate(); $choices.innerHTML = ""; openPanel(aboutScene, function () { gateReopen([]); });
+  });
   $choices.appendChild(ab);
+  if (UPD.state === "available") {
+    var extra = document.createElement("button");
+    extra.type = "button";
+    extra.textContent = "في تحديث جديد — حدّث";
+    extra.setAttribute("aria-label", "في تحديث جديد للعبة، اضغط للتحديث");
+    extra.addEventListener("click", applyUpdate);
+    $choices.appendChild(extra);
+  }
   b.focus();
+}
+/* البوابة بتترجع تتكلم من جديد: زراير على طول، وبعدها السطر */
+function gateReopen(prefix) {
+  GATE_PREFIX = prefix || [];
+  GATE_SPOKE = false; GATE_SPEAKING = false; GATE_TRIES = 0; GATE_CANCEL = false;
+  gateRender();
+  gateSpeak();
+}
+function gateBody() {
+  ON_GATE = true;
+  GATE_CANCEL = false;
+  setScene(GAME_NAME);
+  // مفيش استكمال من غير ضغطة: الصوت بيتقفل قبل أي لمسة
+  $narr.textContent = "لعبة سوبر ماركت صوتية. كلها بالسمع.";
+  if (!TEST) { try { preloadAll(); } catch (e) {} }
+  gateRender();
   swRegister();
   if (UPD.reg && UPD.reg.update) { try { UPD.reg.update(); } catch (e) {} }
-  checkUpdate().then(function () {
-    if (UPD.state === "available") {
-      setTimeout(function () {
-        var extra = document.createElement("button");
-        extra.type = "button";
-        extra.textContent = "في تحديث جديد — حدّث";
-        extra.setAttribute("aria-label", "في تحديث جديد للعبة، اضغط للتحديث");
-        extra.addEventListener("click", applyUpdate);
-        $choices.appendChild(extra);
-        announce("في تحديث جديد للعبة.");
-      }, 400);
-    }
-  });
-  if (!GATE_REPAINT) {
-    GATE_REPAINT = true;
-    gateSpeak().then(function () {
-      return priceGate();
-    }).then(function () {
-      if (ON_GATE) gateBody();
-    }).catch(function () {});
+  if (!GATE_CHAIN) {
+    GATE_CHAIN = true;
+    checkUpdate().then(function () {
+      if (UPD.state === "available" && ON_GATE) gateRender();
+    });
+    var spoke = false;
+    gateSpeak()
+      .then(function () { return versionNotice(); })
+      .then(function (v) { if (v) spoke = true; return priceGate(); })
+      .then(function (v) {
+        if (v) spoke = true;
+        if (spoke && ON_GATE && PANEL_DEPTH === 0) gateReopen([]);
+      })
+      .catch(function () {});
   }
   if (TEST) autoTest();
 }
