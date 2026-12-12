@@ -5,7 +5,7 @@
    - الصوت والمؤثرات والموسيقى: كاش أولاً (عشان التشغيل يبقى سريع وأوفلاين).
    - version.json: شبكة أولاً من غير كاش على الشبكة. */
 
-var VERSION = "1.28.3";
+var VERSION = "1.27.12";
 var CACHE = "mahal-v" + VERSION;
 var NET_TIMEOUT = 4000; // لو الشبكة ما ردّتش في 4 ثواني، نرجع للكاش
 
@@ -171,7 +171,7 @@ self.addEventListener("fetch", function (e) {
    القايمة بتيجي من files.json اللي بيتولد مع كل نشر. */
 self.addEventListener("message", function (e) {
   var d = e.data || {};
-  if (d.type !== "precache" && d.type !== "prefetch") return;
+  if (d.type !== "prefetch") return;
   function reply(msg) {
     return self.clients.matchAll({ includeUncontrolled: true, type: "window" }).then(function (cs) {
       cs.forEach(function (c) { try { c.postMessage(msg); } catch (err) {} });
@@ -180,8 +180,7 @@ self.addEventListener("message", function (e) {
   e.waitUntil((function () {
     return (async function () {
       try {
-        var listUrl = (typeof d.files === "string" && d.files) ? d.files : "files.json";
-        var res = await fetch(listUrl, { cache: "no-store" });
+        var res = await fetch("files.json", { cache: "no-store" });
         var j = await res.json();
         var all = j.files || [];
         var files = all.filter(function (f) {
@@ -193,7 +192,7 @@ self.addEventListener("message", function (e) {
         });
         var total = files.reduce(function (a, f) { return a + (f.n || 0); }, 0);
         var done = 0, last = -1;
-        await reply({ type: "precache-start", count: files.length, total: total, version: j.version || VERSION });
+        await reply({ type: "prefetch-start", count: files.length, total: total, version: j.version || VERSION });
         for (var i = 0; i < files.length; i++) {
           var f = files[i];
           try {
@@ -211,11 +210,11 @@ self.addEventListener("message", function (e) {
             done += f.n || 0;
           }
           var pct = total ? Math.floor((done * 100) / total) : 0;
-          if (pct !== last) { last = pct; await reply({ type: "precache-progress", pct: pct }); }
+          if (pct !== last) { last = pct; await reply({ type: "prefetch-progress", pct: pct }); }
         }
-        await reply({ type: "precache-done", pct: 100 });
+        await reply({ type: "prefetch-done", pct: 100 });
       } catch (err) {
-        await reply({ type: "precache-fail", message: String((err && err.message) || err) });
+        await reply({ type: "prefetch-error", message: String((err && err.message) || err) });
       }
     })();
   })());
