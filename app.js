@@ -574,6 +574,27 @@ function saveSettings() {
   try { localStorage.setItem(SET_KEY, JSON.stringify(SET)); } catch (e) {}
 }
 
+/* ============ حفظ اللعبة ============ */
+var SAVE_KEY = "mahal_save_v1";
+function saveGame() {
+  // بنحفظ بس بعد ما أول يوم يخلص، عشان الاستكمال يبدأ دايمًا من أول يوم جديد
+  if (!S || !S.started || !S.dayLog || !S.dayLog.length) return;
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {}
+}
+function loadGame() {
+  try {
+    var raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    var j = JSON.parse(raw);
+    if (!j || !j.started || !j.dayLog || !j.dayLog.length) return null;
+    if (!j.cal || !j.priceMemory) return null;
+    return j;
+  } catch (e) { return null; }
+}
+function clearSave() {
+  try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
+}
+
 /* يطبّق الإعدادات على التشغيل */
 function applySettings() {
   rate = SET.speed;
@@ -617,6 +638,34 @@ function settingsScene() {
         vb.setAttribute("aria-label", "النسخة الحالية " + verText() + ". اضغط تسمعها");
         vb.addEventListener("click", function () { say(verSay()); });
         $choices.appendChild(vb);
+        if (S && S.dayLog && S.dayLog.length) {
+          var rs = document.createElement("button");
+          rs.type = "button"; rs.textContent = "ابدأ من جديد";
+          rs.setAttribute("aria-label", "ابدأ لعبة جديدة من الأول. ده هيمسح التقدم الحالي");
+          rs.addEventListener("click", function () {
+            say(["rs_restart_q"]).then(function () {
+              $choices.innerHTML = "";
+              var y = document.createElement("button");
+              y.type = "button"; y.textContent = "أيوة، امسح كل حاجة";
+              y.setAttribute("aria-label", "أيوة، امسح كل التقدم وابدأ من الأول");
+              y.addEventListener("click", function () {
+                clearSave();
+                S = newState(); S.started = true;
+                $choices.innerHTML = "";
+                say(["rs_restart_ok"]).then(gate);
+              });
+              var n = document.createElement("button");
+              n.type = "button"; n.textContent = "لأ، رجوع";
+              n.setAttribute("aria-label", "لأ، رجوع من غير ما نمسح حاجة");
+              n.addEventListener("click", function () {
+                say(["rs_restart_no"]).then(function () { $choices.innerHTML = ""; paint(); });
+              });
+              $choices.appendChild(y); $choices.appendChild(n);
+              n.focus();
+            });
+          });
+          $choices.appendChild(rs);
+        }
         var more = document.createElement("button");
         more.type = "button"; more.textContent = "خيارات تانية";
         more.setAttribute("aria-label", "خيارات إضافية: صوت المكان وسرعة الكلام");
@@ -808,6 +857,7 @@ function updMeters(){
   document.getElementById("m-rep").textContent="سمعة: "+repWord(S.rep);
   document.getElementById("m-fam").textContent="بيت: "+repWord(S.fam);
   var e=document.getElementById("m-energy"); if(e) e.textContent="طاقة: "+S.energy;
+  saveGame();
   document.getElementById("m-date").textContent=dateStr(S.cal);
 }
 function choose(opts){
@@ -1574,6 +1624,7 @@ function dayLoopIntro(){
   setScene("أيام جاية");
   curQueue=["lp_end"];
   say(curQueue)
+    .then(function(){ saveGame(); })
     .then(function(){
       return choose([
         {label:"أكمّل يوم تاني",value:"more"},
@@ -1644,6 +1695,7 @@ function loopDay(){
     .then(function(){ return loopHome(); })
     .then(function(){ return say(["lp_bills"]); })
     .then(function(){ return loopBills(); })
+    .then(function(){ saveGame(); })
     .then(function(){
       return choose([
         {label:"أكمّل يوم كمان",value:"more"},
@@ -1703,15 +1755,40 @@ function gameOver(msg){
 }
 
 /* ===================== تشغيل ===================== */
+var RESUME_TRIED = false;
+function resumeDay() {
+  setScene("يوم " + S.day);
+  var q = ["rs_open", "rs_day"];
+  if (S.day <= 10) { q.push(dayCounter(S.day)); }
+  else { String(S.day).split("").forEach(function (d) { q.push("ver_" + d); }); }
+  q.push("rs_money");
+  // moneyWords بيقرّب للعشرات والميات، فمش دقيق فوق 1000. فوق كده بنقول الأرقام واحد واحد.
+  if (S.money < 1000) { q = q.concat(moneyWords(S.money)); }
+  else { String(S.money).split("").forEach(function (d) { q.push("ver_" + d); }); }
+  q = q.concat(["egp", "rs_wait"]);
+  return say(q).then(function () { return loopDay(); });
+}
+
 function gate() {
   setScene("سوبر ماركت بالصوت");
   if (!TEST) { try { preloadAll(); } catch (e) {} }
+  // أول فتحة بس: لو فيه لعبة محفوظة، بنكمّل من غير مقدمة
+  if (!RESUME_TRIED) {
+    RESUME_TRIED = true;
+    var saved = loadGame();
+    if (saved) {
+      S = saved; S.started = true;
+      updMeters(); applySettings();
+      if (!TEST) { try { musicInit(); } catch (e) {} music(S.rep >= 55 ? "warm" : (S.rep >= 35 ? "calm" : "sad")); }
+      return resumeDay();
+    }
+  }
   $narr.textContent = "لعبة سوبر ماركت صوتية. كلها بالسمع.";
   $choices.innerHTML = "";
   var b = document.createElement("button");
   b.type = "button"; b.textContent = "ابدأ اللعبة";
   b.setAttribute("aria-label", "ابدأ اللعبة");
-  b.addEventListener("click", function () { $choices.innerHTML = ""; preloadAll(); musicInit(); music("calm"); boot(); });
+  b.addEventListener("click", function () { $choices.innerHTML = ""; clearSave(); preloadAll(); musicInit(); music("calm"); boot(); });
   $choices.appendChild(b);
   var ab = document.createElement("button");
   ab.type = "button"; ab.textContent = "عن اللعبة";
