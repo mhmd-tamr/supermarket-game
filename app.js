@@ -79,7 +79,7 @@ function newState() {
     chargedOver:false, confronted:"", invest:0, log:[], dayLog:[], started:false };
 }
 var rate = 1.0, lastSound = null, curQueue = [], stopFlag = false;
-var SKIP_ON = false, SPEAKING = 0, CUR_EL = null;
+var SKIP_TOKEN = 0, SPEAKING = 0, CUR_EL = null;
 var AUDIO_OK = false;
 var TEST = /[?&]test=1/.test(location.search);
 var REAL = /[?&]real=1/.test(location.search);
@@ -1109,8 +1109,8 @@ function callbackLine() {
 function wait(ms) { if (TEST) ms = 0; return new Promise(function (r) { setTimeout(r, ms); }); }
 function lineText(id) { var L = LINES[id]; return L ? L.t : ""; }
 
-function speak(id) {
-  if (SKIP_ON) return Promise.resolve();
+function speak(id, gen) {
+  if (gen !== undefined && gen !== SKIP_TOKEN) { return Promise.resolve(); }
   SPEAKING++;
   var T0=Date.now();
   if (window.__dbg) window.__dbg.push("speak:" + id);
@@ -1186,27 +1186,34 @@ function say(ids) {
   }
   var q = [].concat(ids);
   if (PENDING_SCENE) { q = [PENDING_SCENE].concat(q); PENDING_SCENE = null; }
+  var gen = SKIP_TOKEN;   // التخطي بيقطع الجولة دي بس
   var p = Promise.resolve();
-  q.forEach(function (id) { p = p.then(function () { return speak(id); }); });
+  q.forEach(function (id) { p = p.then(function () { return speak(id, gen); }); });
   return p;
 }
 
 /* حكي من غير ما يعدّي سطرين ورا بعض: كل جولة سطرين، وبعدهم ضغطة «كمّل» */
-function narr(parts, label){
+function narr(parts, label, tailPress){
   var q = [].concat(parts).map(function(p){ return [].concat(p); })
             .filter(function(p){ return p.length; });
+  var tailDone = false;
   function step(){
     if(!q.length && !PENDING_SCENE) return Promise.resolve();
-    var chunk=[], n=0;
+    var chunk=[], n=0, big=false, extra=false;
     if (PENDING_SCENE) { chunk.push(PENDING_SCENE); PENDING_SCENE=null; n=1; }
-    while (q.length && n < 2) {
+    while (q.length) {
       var part=q.shift();
-      if (n > 0 && n + part.length > 2) { q.unshift(part); break; }
-      chunk=chunk.concat(part); n+=part.length;
+      if (n === 0) { chunk=chunk.concat(part); n+=part.length; big = part.length >= 3; continue; }
+      if (n < 2 && n + part.length <= 2) { chunk=chunk.concat(part); n+=part.length; continue; }
+      // سطر طويل (زي مبلغ) وبعده سطر قصير: يروحوا مع بعض من غير ضغطة
+      if (big && !extra && part.length <= 2) { chunk=chunk.concat(part); n+=part.length; extra=true; continue; }
+      q.unshift(part); break;
     }
     return say(chunk).then(function(){
-      if(SKIP_ON) return null;
-      return (q.length || PENDING_SCENE) ? nextBtn(label||"كمّل").then(step) : null;
+      var more = (q.length || PENDING_SCENE || (tailPress && !tailDone));
+      if (!more) return null;
+      tailDone = true;
+      return nextBtn(label||"كمّل").then(step);
     });
   }
   return step();
@@ -1245,7 +1252,36 @@ var LABEL_SAY = {
   "أسيبها لبكرة":"opt_25",
   "اللي قاعد":"opt_26",
   "اللي في المطبخ":"opt_27"
-};
+,
+  "أفاصل معاه":"opt_28",
+  "أوافق على طول":"opt_29",
+  "أرفض":"opt_30",
+  "أكمّل لوحدي النهاردة":"opt_31",
+  "أند على حد في الشارع":"opt_32",
+  "أكلّم قريبي":"opt_33",
+  "أسأل زبون":"opt_34",
+  "أدوّر بنفسي":"opt_35",
+  "واحد عايز شغل — اتكلم معاه":"opt_36",
+  "معايا كام؟":"opt_37",
+  "إيه الناقص في المخزن؟":"opt_38",
+  "مين زعلان مني؟":"opt_39",
+  "إيه اللي حصل امبارح؟":"opt_40",
+  "اقفل الدفتر":"opt_41",
+  "الغي":"opt_42",
+  "لاحقاً":"opt_43",
+  "حدّث دلوقتي":"opt_44",
+  "عشرين سنة":"opt_45",
+  "خمسة وعشرين":"opt_46",
+  "أكبر":"opt_47",
+  "تلاتين":"opt_48",
+  "خمسة وتلاتين":"opt_49",
+  "أربعين":"opt_50",
+  "خمسة وأربعين":"opt_51",
+  "خمسين":"opt_52",
+  "خمسة وخمسين":"opt_53",
+  "ستين":"opt_54",
+  "نفس سعر عمو سيد":"opt_55",
+  "تزوّد عليها":"opt_56"};
 var SCENE_SAY = {
   "البداية":"scn_start", "خريطة العالم":"scn_map", "اسمك":"scn_name",
   "عندك كام سنة":"scn_age", "ذكر ولا أنثى":"scn_gender", "طبعك":"scn_temper",
@@ -1321,6 +1357,7 @@ function speakChoices(opts){
     p = p.then(function () { if (gen !== CHOICE_GEN) return; return say(["ver_" + (i + 1)]); });
     p = p.then(function () {
       if (gen !== CHOICE_GEN) return;
+      if (o.ids && o.ids.length) return say(o.ids);
       var sid = o.say || LABEL_SAY[o.label];
       return sid ? say([sid]) : speakLabel(o.label);
     });
@@ -1328,7 +1365,6 @@ function speakChoices(opts){
   return p;
 }
 function choose(opts){
-  SKIP_ON = false;
   if(window.__dbg)window.__dbg.push("choose:"+opts.length+":"+$scene.textContent);
   // صوت اللعبة بيقرا الاختيارات نفسها، واحد واحد
   speakChoices(opts);
@@ -1340,7 +1376,8 @@ function choose(opts){
         b.type="button"; b.textContent=(i+1)+". "+o.label;
         b.setAttribute("aria-label","اختيار "+(i+1)+": "+o.label);
         b.addEventListener("click",function(){ if(window.__dbg)window.__dbg.push("click"+i); CHOICE_GEN++; stopVoice(); $choices.innerHTML=""; PENDING_CHOICE=null; announce("اخترت: "+o.label); var sid=o.say||LABEL_SAY[o.label];
-          var conf = sid ? say(["ch_pick", sid]) : say(["ch_pick"]);
+          var conf = o.ids && o.ids.length ? say(["ch_pick"].concat(o.ids))
+                   : (sid ? say(["ch_pick", sid]) : say(["ch_pick"]));
           conf.then(function(){ resolve(o.value); }); });
         $choices.appendChild(b);
       });
@@ -1352,7 +1389,6 @@ function choose(opts){
   }); });
 }
 function nextBtn(label){
-  SKIP_ON = false;
   if(window.__dbg)window.__dbg.push("nextBtn:"+(label||""));
   return panelFree().then(function(){ return new Promise(function(resolve){
     function render(){
@@ -1368,7 +1404,6 @@ function nextBtn(label){
   }); });
 }
 function askText(label, placeholder, suggestions) {
-  SKIP_ON = false;
   return panelFree().then(function(){ return new Promise(function (resolve) {
     $choices.innerHTML = "";
     var wrap = document.createElement("div");
@@ -1466,9 +1501,9 @@ document.addEventListener("keydown",function(e){
   if (tg && (tg.tagName === "INPUT" || tg.tagName === "TEXTAREA")) return;
   var k=e.key;
   if(k==="r"||k==="R"||k==="ر"){ e.preventDefault(); document.getElementById("b-repeat").click(); return; }
-  if((k===" "||k==="Spacebar"||k==="Enter") && SPEAKING>0 && !SKIP_ON && !(tg && tg.tagName === "BUTTON")){
+  if((k===" "||k==="Spacebar"||k==="Enter") && SPEAKING>0 && !(tg && tg.tagName === "BUTTON")){
     e.preventDefault();
-    SKIP_ON = true;
+    SKIP_TOKEN++;
     try { if(CUR_EL){ CUR_EL.pause(); CUR_EL.dispatchEvent(new Event("ended")); } } catch(err) {}
     announce("تخطي");
     return;
@@ -1794,8 +1829,10 @@ function customerHuda(){
     .then(function(){ return narr([[addrKey("huda")],["c2_02"],["c2_03"],["c2_q"],["nt_price"],["pr_huda_ask"]]); })
     .then(function(){
       return choose([
-        {label:fairPrice("huda") + " جنيه — نفس سعر عمو سيد",value:"fair"},
-        {label:overPrice("huda") + " جنيه — تزوّد عليها",value:"over"}
+        {label:fairPrice("huda") + " جنيه — نفس سعر عمو سيد",value:"fair",
+         ids:moneyWords(fairPrice("huda")).concat(["egp","opt_55"])},
+        {label:overPrice("huda") + " جنيه — تزوّد عليها",value:"over",
+         ids:moneyWords(overPrice("huda")).concat(["egp","opt_56"])}
       ]);
     })
     .then(function(v){ return v==="fair" ? hudaFair() : hudaOver(); });
@@ -1896,7 +1933,7 @@ function endOfDayOne(){
               : (S.confronted==="lie" ? "e1_chg_lie"
               : (S.confronted==="ignore" ? "e1_chg_ign" : "e1_chg_over2"));
   var moneyList = [].concat(moneyLine("money_sales", sales), moneyLine("money_cost", cost), moneyPart);
-  narr([["e1_01","e1_02"], moneyList, ["e1_06", repPart, chgPart, "e1_07", "e1_08", "e1_09", "e1_10"]])
+  narr([["e1_01","e1_02"], moneyList, ["e1_06", repPart, chgPart, "e1_07", "e1_08", "e1_09", "e1_10"]], "كمّل", true)
     .then(smallWin)
     .then(function(){ return sfx("shutter"); })
     .then(homeScene);
@@ -2032,11 +2069,11 @@ function nightScene(){
   // الليل كله رجع زي ما كان، تلات مراحل، وكل جولة لحد خمس سطور
   return sfx("door_open")
     .then(function(){ return narr([["night_01","night_02","night_03"],
-                                  ["ev_01","ev_02","ev_03","ev_04","ev_05"]]); })
+                                  ["ev_01","ev_02","ev_03","ev_04","ev_05"]], "كمّل", true); })
     .then(function(){ return sfx("door_close"); })
     .then(function(){ return sfx("bell"); })
     .then(function(){ return sfx("chair"); })
-    .then(function(){ return narr([["ev_06","ev_07","ev_08"],["ev_09","ev_10"]]); })
+    .then(function(){ return narr([["ev_06","ev_07","ev_08"],["ev_09","ev_10"]], "كمّل", true); })
     .then(function(){ return sfx("slippers"); })
     .then(function(){ return sfx("steps"); })
     .then(function(){ return sfx("room_open"); })
@@ -2398,7 +2435,9 @@ function resumeDay() {
   if (S.money < 1000) { q = q.concat(moneyWords(S.money)); }
   else { String(S.money).split("").forEach(function (d) { q.push("ver_" + d); }); }
   q = q.concat(["egp", "rs_wait"]);
-  return say(q).then(function () { return enterDay(true); });
+  // زرار ظاهر ومظبوط عليه، عشان يبقى باين إن اللعبة مستنياه
+  return say(q).then(function () { return nextBtn("يلا نبدأ اليوم"); })
+              .then(function () { return enterDay(true); });
 }
 
 function resumeGame(saved) {
