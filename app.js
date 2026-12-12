@@ -1193,10 +1193,11 @@ function say(ids) {
 }
 
 /* حكي من غير ما يعدّي سطرين ورا بعض: كل جولة سطرين، وبعدهم ضغطة «كمّل» */
-function narr(parts, label, tailPress){
+function narr(parts, label, tailPress, maxIds){
   var q = [].concat(parts).map(function(p){ return [].concat(p); })
             .filter(function(p){ return p.length; });
-  var tailDone = false;
+  var cap = maxIds || 2;
+  var tailFired = false;
   function step(){
     if(!q.length && !PENDING_SCENE) return Promise.resolve();
     var chunk=[], n=0, big=false, extra=false;
@@ -1204,15 +1205,16 @@ function narr(parts, label, tailPress){
     while (q.length) {
       var part=q.shift();
       if (n === 0) { chunk=chunk.concat(part); n+=part.length; big = part.length >= 3; continue; }
-      if (n < 2 && n + part.length <= 2) { chunk=chunk.concat(part); n+=part.length; continue; }
+      if (n < cap && n + part.length <= cap) { chunk=chunk.concat(part); n+=part.length; continue; }
       // سطر طويل (زي مبلغ) وبعده سطر قصير: يروحوا مع بعض من غير ضغطة
       if (big && !extra && part.length <= 2) { chunk=chunk.concat(part); n+=part.length; extra=true; continue; }
       q.unshift(part); break;
     }
     return say(chunk).then(function(){
-      var more = (q.length || PENDING_SCENE || (tailPress && !tailDone));
+      var last = (!q.length && !PENDING_SCENE);
+      var more = !last || (tailPress && !tailFired);
       if (!more) return null;
-      tailDone = true;
+      if (last) tailFired = true;
       return nextBtn(label||"كمّل").then(step);
     });
   }
@@ -1375,7 +1377,9 @@ function choose(opts){
         var b=document.createElement("button");
         b.type="button"; b.textContent=(i+1)+". "+o.label;
         b.setAttribute("aria-label","اختيار "+(i+1)+": "+o.label);
-        b.addEventListener("click",function(){ if(window.__dbg)window.__dbg.push("click"+i); CHOICE_GEN++; stopVoice(); $choices.innerHTML=""; PENDING_CHOICE=null; announce("اخترت: "+o.label); var sid=o.say||LABEL_SAY[o.label];
+        b.addEventListener("click",function(){
+          if (SPEAKING > 0) { CHOICE_GEN++; SKIP_TOKEN++; stopVoice(); if(window.__dbg)window.__dbg.push("hurry"); return; }
+          if(window.__dbg)window.__dbg.push("click"+i); CHOICE_GEN++; stopVoice(); $choices.innerHTML=""; PENDING_CHOICE=null; announce("اخترت: "+o.label); var sid=o.say||LABEL_SAY[o.label];
           var conf = o.ids && o.ids.length ? say(["ch_pick"].concat(o.ids))
                    : (sid ? say(["ch_pick", sid]) : say(["ch_pick"]));
           conf.then(function(){ resolve(o.value); }); });
@@ -1396,7 +1400,10 @@ function nextBtn(label){
       var b=document.createElement("button");
       b.type="button"; b.textContent=label||"كمّل";
       b.setAttribute("aria-label",label||"كمّل للخطوة اللي بعدها");
-      b.addEventListener("click",function(){ $choices.innerHTML=""; PENDING_CHOICE=null; resolve(true); });
+      b.addEventListener("click",function(){
+        if (SPEAKING > 0) { SKIP_TOKEN++; stopVoice(); return; }   // استعجال الأول
+        $choices.innerHTML=""; PENDING_CHOICE=null; resolve(true);
+      });
       $choices.appendChild(b); b.focus();
     }
     PENDING_CHOICE = render;
@@ -1501,8 +1508,10 @@ document.addEventListener("keydown",function(e){
   if (tg && (tg.tagName === "INPUT" || tg.tagName === "TEXTAREA")) return;
   var k=e.key;
   if(k==="r"||k==="R"||k==="ر"){ e.preventDefault(); document.getElementById("b-repeat").click(); return; }
-  if((k===" "||k==="Spacebar"||k==="Enter") && SPEAKING>0 && !(tg && tg.tagName === "BUTTON")){
+  // طول ما في كلام شغال: إنتر ومسافة بيستعجلوا بس، ومابيختاروش حاجة
+  if((k===" "||k==="Spacebar"||k==="Enter") && SPEAKING>0){
     e.preventDefault();
+    e.stopPropagation();
     SKIP_TOKEN++;
     try { if(CUR_EL){ CUR_EL.pause(); CUR_EL.dispatchEvent(new Event("ended")); } } catch(err) {}
     announce("تخطي");
@@ -1703,14 +1712,14 @@ function morningBeats() {
     .then(function () { return sfx("kitchen_cook"); })
     .then(function () { return sfx("wardrobe"); })
     .then(function () { return sfx("fragrance"); })
-    .then(function () { return narr([["mn_03"],["mn_mom_cook"],["mn_05"]]); })
+    .then(function () { return narr([["mn_03"],["mn_mom_cook"],["mn_05"]], "كمّل", false, 4); })
     .then(function () {
       return beat("bt_dress_q", [
         { l: "قميص مكوي", v: "smart", say: "bt_dress_ok", do: function () { addRep(3); } },
         { l: "تيشرت", v: "casual", say: "bt_dress_meh", do: function () {} }
       ]);
     })
-    .then(function () { return narr([["mn_06"],["mn_08"]]); })
+    .then(function () { return narr([["mn_06"],["mn_08"]], "كمّل", false, 4); })
     .then(function () {
       return beat("bt_salam_q", [
         { l: "أبوك", v: "dad", say: "bt_salam_dad", do: function () { addFam(3); } },
@@ -1724,7 +1733,7 @@ function morningBeats() {
     .then(function () { return sfx("steps_gravel"); })
     .then(function () { return amb("outside_voices"); })
     .then(function () { return sfx("car_pass_by"); })
-    .then(function () { return narr([["mn_10"],["mn_11"],["mn_12","mn_13"]]); })
+    .then(function () { return narr([["mn_10"],["mn_11"],["mn_12","mn_13"]], "كمّل", false, 4); })
     .then(function () {
       return beat("bt_open_q", [
         { l: "أرفعها دلوقتي", v: "open", say: "bt_open_yes", sfx: "shutter", do: function () { addRep(2); } },
@@ -1759,7 +1768,7 @@ function dayOne(){
       var c = ageCat();
       var creditLine = c==="young" ? "d1_06a" : (c==="mid" ? "d1_06b" : "d1_06c");
       if (c==="young") { S.money -= 60; updMeters(); }
-      return narr([["d1_01"],["d1_02"],["d1_03"],["d1_04"],["d1_05"],[creditLine],["d1_07"]]);
+      return narr([["d1_01"],["d1_02"],["d1_03"],["d1_04"],["d1_05"],[creditLine],["d1_07"]], "كمّل", false, 4);
     })
     .then(function(){ return amb("fridge"); })
     .then(function(){ return amb("amb_shop"); })
@@ -2069,15 +2078,15 @@ function nightScene(){
   // الليل كله رجع زي ما كان، تلات مراحل، وكل جولة لحد خمس سطور
   return sfx("door_open")
     .then(function(){ return narr([["night_01","night_02","night_03"],
-                                  ["ev_01","ev_02","ev_03","ev_04","ev_05"]], "كمّل", true); })
+                                  ["ev_01","ev_02","ev_03","ev_04"]], "كمّل", true, 4); })
     .then(function(){ return sfx("door_close"); })
     .then(function(){ return sfx("bell"); })
     .then(function(){ return sfx("chair"); })
-    .then(function(){ return narr([["ev_06","ev_07","ev_08"],["ev_09","ev_10"]], "كمّل", true); })
+    .then(function(){ return narr([["ev_05","ev_06"],["ev_07","ev_08"],["ev_09","ev_10"]], "كمّل", true, 4); })
     .then(function(){ return sfx("slippers"); })
     .then(function(){ return sfx("steps"); })
     .then(function(){ return sfx("room_open"); })
-    .then(function(){ return narr([["ev_11","ev_12"],["ev_13","ev_14"]]); })
+    .then(function(){ return narr([["ev_11","ev_12"],["ev_13","ev_14"]], "كمّل", true, 4); })
     .then(function(){ return sfx("room_close"); })
     .then(function(){ return sfx("bed"); })
     .then(function(){ return sfx("light_switch"); })
@@ -2230,8 +2239,8 @@ function enterDay(fromResume){
       else if(m===6||m===7||m===8) sea="sea_summer";
       var parts=[["lp_01"],[wid]];
       if(sea) parts.push([sea+"_01"],[sea+"_02"]);
-      if(w==="rain") return amb("rain").then(function(){ return narr(parts); });
-      return narr(parts);
+      if(w==="rain") return amb("rain").then(function(){ return narr(parts, "كمّل", false, 4); });
+      return narr(parts, "كمّل", false, 4);
     })
     .then(function(){
       return beat("bt_shelf_q", [
