@@ -1887,6 +1887,7 @@ function morningBeats() {
     .then(function () { return sfx("door_open"); })
     .then(function () { return sfx("slippers"); })
     .then(function () { return sfx("steps_gravel"); })
+    .then(function () { return amb("amb_street"); })
     .then(function () { return amb("outside_voices"); })
     .then(function () { return sfx("car_pass_by"); })
     .then(function () { return narr([["mn_10"],["mn_11"],["mn_12","mn_13"]], "كمّل", false, 4); })
@@ -1896,6 +1897,7 @@ function morningBeats() {
         { l: "أستنى شوية", v: "wait", say: "bt_open_wait", sfx: "shutter", do: function () { addRep(-2); } }
       ]);
     })
+    .then(function () { return ambStop("amb_street"); })
     .then(function () { return narr([["mn_14"]]); })
     .then(function () {
       return beat("bt_light_q", [
@@ -2043,6 +2045,9 @@ function hudaFair(){
 }
 function hudaOver(){
   S.chargedOver=true;
+  if (!S.flags) S.flags = {};
+  S.flags.fewCustomers = (S.flags.fewCustomers || 0) + 1;
+  S.flags.wdOver = 1;
   var op = overPrice("huda");
   priceSay("pr_say_f", op)
     .then(function(){ return sfx("bag"); })
@@ -2175,6 +2180,14 @@ function rentEndOfDay() {
     return say(["rn_late"]).then(function () { return say(["rn_end"]); })
       .then(function () { gameOver("قفل المحل. الإيجار ماجاش."); return true; });
   }
+  // اللي حصل النهاردة بيتقال الليل، بنفس صوت المسافة، قبل ما الخسارة تنزل بكرة
+  var fl = poolFlags();
+  var pre = [];
+  if ((S.rep || 0) < 45 && !r.saidLow) { r.saidLow = 1; pre.push("e1_rep_down"); }
+  if (fl.wdBills) { fl.wdBills = 0; pre.push("wd_bills"); }
+  if (fl.wdOver) { fl.wdOver = 0; pre.push("wd_over"); }
+  var said = Promise.resolve();
+  pre.forEach(function (id) { said = said.then(function () { return say([id]); }); });
   var owed = rentOwed(), days = rentDaysLeft();
   var q;
   if (owed > 0) {
@@ -2185,7 +2198,7 @@ function rentEndOfDay() {
   }
   var worse = (r.lastDist !== null && owed > r.lastDist);
   r.lastDist = owed;
-  return say(q).then(function () {
+  return said.then(function () { return say(q); }).then(function () {
     if (worse) return say(["rn_worse"]);
   }).then(function () {
     // التحذير قبلها بيومين، بنفس الصوت، عشان الخسارة تبقى حساب مش مقلب
@@ -2213,6 +2226,8 @@ function endOfDayOne(){
   narr([["e1_01","e1_02"], moneyList, ["e1_06", repPart, chgPart, "e1_07", "e1_08", "e1_09", "e1_10"]], "كمّل", true)
     .then(smallWin)
     .then(function(){ return sfx("shutter"); })
+    .then(function(){ return ambStop("amb_shop"); })
+    .then(function(){ return amb("amb_street"); })
     .then(homeScene);
 }
 
@@ -2731,11 +2746,22 @@ function pickOne(pool, used, seen) {
   if (!bag.length) return null;
   return bag[Math.floor(Math.random() * bag.length)];
 }
-function drawOnce(n) {
+var REGULARS = { sayed: 1, huda: 1, karim: 1 };
+function drawOnce(n, poolIn) {
   var f = poolFlags();
+  var base = poolIn || POOL;
   var cool = f.cool || [];        // وشوف امبارح مش بيرجعوا النهاردة
-  var pool = POOL.filter(function (u) { return u.id !== f.lastUnit && cool.indexOf(u.id) < 0; });
-  if (pool.length < n) pool = POOL.filter(function (u) { return u.id !== f.lastUnit; });
+  // السمعة الواطية: الزباين القدام بيسيبوا المحل
+  var regOK = (S.rep || 0) >= 45;
+  var pool = base.filter(function (u) {
+    if (u.id === f.lastUnit || cool.indexOf(u.id) >= 0) return false;
+    if (!regOK && REGULARS[u.id]) return false;
+    return true;
+  });
+  if (pool.length < n) {
+    pool = base.filter(function (u) { return u.id !== f.lastUnit && cool.indexOf(u.id) < 0; });
+  }
+  if (pool.length < n) pool = base.filter(function (u) { return u.id !== f.lastUnit; });
   var picks = [], used = {};
   for (var k = 0; k < n; k++) {
     var u = pickOne(pool, used, f.seen);
@@ -2748,18 +2774,52 @@ function comboKey(picks) {
   return picks.map(function (u) { return u.id; }).sort().join("+");
 }
 /* اليوم: ٣ أو ٤ وحدات، ومقاطعة أحياناً */
+var WALK_INS = 3;                  // زباين بيدفعوا كل يوم
+var PAYING = { plain: 1, teach: 1, sayed: 1, huda: 1 };
+var PAY_BIG = ["plain", "teach"];                // الطلبيات الكبيرة، كل يوم
+var PAY_SMALL = ["sayed", "huda"];               // الزبون التالت بيتنوّع بينهم
+function unitById(id) {
+  for (var i = 0; i < POOL.length; i++) if (POOL[i].id === id) return POOL[i];
+  return POOL[0];
+}
+function plainUnit() { return unitById("plain"); }
 function drawUnits() {
   var f = poolFlags();
-  var n = 3 + (Math.random() < 0.4 ? 1 : 0);
-  var picks = drawOnce(n), tries = 0;
-  while (tries < 12 && f.recent.indexOf(comboKey(picks)) >= 0) { picks = drawOnce(n); tries++; }
+  // اللي بيزوّد أو بيسيب مصاريف البيت: الزباين اللي بيدفعوا بيقلّوا بكرة
+  var wi = WALK_INS;
+  // السمعة هي اللي بتفتح الباب: كل ما الشارع يبعد، الناس اللي بتدفع بتقل
+  if ((S.rep || 0) < 50) wi = 1;
+  if ((S.rep || 0) < 35) wi = 0;
+  if (f.fewCustomers) { wi = Math.max(0, wi - f.fewCustomers); f.fewCustomers = 0; }
+  var storyPool = POOL.filter(function (u) { return !PAYING[u.id]; });
+  var sn = 2 + (Math.random() < 0.4 ? 1 : 0);
+  var story = drawOnce(sn, storyPool), tries = 0;
+  while (tries < 12 && f.recent.indexOf(comboKey(story)) >= 0) { story = drawOnce(sn, storyPool); tries++; }
+  story = fixDraw(story, f, storyPool);
+  // الزبون اللي بيدفع بيتحط في نص اليوم، ومش بيتكرر نفس الصوت ونفس الكلام ورا بعضه
+  // الطلبية الكبيرة كل يوم، والتالت بيتنوّع، واللي قفل امبارح مايفتحش النهاردة
+  var walk = PAY_BIG.slice();
+  if (wi >= 3) {
+    var extra = PAY_SMALL.filter(function (id) {
+      return id !== f.lastPay && !((S.rep || 0) < 45 && REGULARS[id]);
+    });
+    walk.push(extra.length ? extra[Math.floor(Math.random() * extra.length)] : "plain");
+  }
+  walk = walk.slice(0, Math.max(0, wi));
+  for (var sh = walk.length - 1; sh > 0; sh--) {
+    var j = Math.floor(Math.random() * (sh + 1));
+    var t = walk[sh]; walk[sh] = walk[j]; walk[j] = t;
+  }
+  if (walk[0] === f.lastPay && walk.length > 1) { var sw = walk[0]; walk[0] = walk[1]; walk[1] = sw; }
+  if (wi > 0) f.lastPay = walk[walk.length - 1];
+  var picks = story.slice();
+  for (var i = 0; i < walk.length; i++) picks.splice(Math.min(picks.length, i * 2), 0, unitById(walk[i]));
   if (INTERRUPTS.length && Math.random() < 0.35) {
     var usedIds = {};
     picks.forEach(function (u) { usedIds[u.id] = 1; });
     var intr = pickOne(INTERRUPTS.filter(function (u) { return (f.cool || []).indexOf(u.id) < 0; }), usedIds, f.seen);
     if (intr) picks.splice(1, 0, intr);
   }
-  picks = fixDraw(picks, f);
   picks.forEach(function (u) { f.seen[u.id] = (f.seen[u.id] || 0) + 1; });
   if (picks.length) f.lastUnit = picks[picks.length - 1].id;
   f.cool = picks.map(function (u) { return u.id; });
@@ -2768,16 +2828,17 @@ function drawUnits() {
   return picks;
 }
 /* قواعد اليوم: شخص كل يوم، مفيش تلاتة تقيلين ورا بعض، وفيه حاجة خفيفة */
-function fixDraw(picks, f) {
+function fixDraw(picks, f, poolIn) {
+  var P = poolIn || POOL;
   var cool = f.cool || [];
   function ids() { return picks.map(function (u) { return u.id; }); }
   function pickTag(tags, avoid) {
     var bad = ids().concat(avoid || []);
-    var pool = POOL.filter(function (u) {
+    var pool = P.filter(function (u) {
       return tags.indexOf(u.tag) >= 0 && bad.indexOf(u.id) < 0 && cool.indexOf(u.id) < 0;
     });
     if (!pool.length) {
-      pool = POOL.filter(function (u) { return tags.indexOf(u.tag) >= 0 && bad.indexOf(u.id) < 0; });
+      pool = P.filter(function (u) { return tags.indexOf(u.tag) >= 0 && bad.indexOf(u.id) < 0; });
     }
     if (!pool.length) return null;
     return pool[Math.floor(Math.random() * pool.length)];
@@ -2856,7 +2917,8 @@ function unitPlain(){
       var eb = Math.round(Math.max(0, S.energy-50)*0.45);
       var line;
       if(v==="fair"){ S.money+=daySale()+eb; S.rep+=4; line="lp_fair"; }
-      else { S.money+=roundPrice(daySale()*ECON_FIX.over_markup)+eb; S.rep-=6; line="lp_over"; }
+      else { S.money+=roundPrice(daySale()*ECON_FIX.over_markup)+eb; S.rep-=6; line="lp_over";
+             S.flags.fewCustomers=(S.flags.fewCustomers||0)+1; S.flags.wdOver=1; }
       // البيع نفسه: شنطة، درج، فلوس — وبعدين الكلام عن البيع
       return sfx("bag")
         .then(function(){ return sfx("drawer"); })
@@ -2960,6 +3022,8 @@ function enterDay(fromResume){
     .then(function(){ return sfx("shutter"); })
     .then(function(){ return sfx("key"); })
     .then(function(){ return sfx("car_pull_away"); })
+    .then(function(){ return ambStop("amb_shop"); })
+    .then(function(){ return amb("amb_street"); })
     .then(function(){ S.rep=Math.max(0,Math.min(100,S.rep)); updMeters(); })
     .then(function(){ return say(["lp_close_01","lp_close_02"].concat(nightVar())); })
     .then(function(){
@@ -2971,6 +3035,7 @@ function enterDay(fromResume){
     .then(function(){ return say([S.rep>=50?"lp_rep_good":"lp_rep_bad"]); })
     .then(function(){ if(S.energy<=35) return say(["lp_tired"]); })
     .then(approachLine)
+    .then(function(){ return ambStop("amb_street"); })
     .then(function(){ return sfx(S.fam>=45?"home_warm":"home_cold"); })
     .then(function(){ return sfx("door_open"); })
     .then(function(){ return say(["lp_fam_ask"]); })
@@ -2983,18 +3048,22 @@ function enterDay(fromResume){
     .then(function(){ return loopHome(); })
     .then(function(){ return say(["lp_bills"]); })
     .then(function(){ return loopBills(); })
+    .then(function(){ return rentEndOfDay(); })
     .then(function(){
+      if (RUN_OVER) return;
       S.dayLog.push({day:S.day, over:S.chargedOver, rep:S.rep, rain:S.flags.weather==="rain"});
       if (S.dayLog.length > 60) S.dayLog.shift();
       saveGame();
     })
     .then(function(){
+      if (RUN_OVER) return;
       return choose([
         {label:"أكمّل يوم كمان",value:"more",say:"ch_42"},
         {label:"أقفل اللعبة",value:"stop",say:"ch_39"}
       ]);
     })
     .then(function(v){
+      if (RUN_OVER) return;
       if(v==="stop") return gameOver("خلصت النهاردة. المحل مستني بكرة.");
       return loopDay();
     });
@@ -3024,13 +3093,16 @@ function loopBills(){
     {label:"أأجل",value:"skip",say:"ch_46"}
   ]).then(function(v){
     if(v==="pay"){ S.money-=due; addFam(8); updMeters(); return narr([["hm_pay","fam_up"]]); }
-    addFam(-6); updMeters(); return narr([["hm_skip","fam_down"]]);
+    addFam(-6); S.rep=Math.max(0,Math.min(100,S.rep-4));
+    S.flags.fewCustomers=(S.flags.fewCustomers||0)+1; S.flags.wdBills=1;
+    updMeters(); return narr([["hm_skip","fam_down"]]);
   });
 }
 
 function gameOver(msg){
   RUN_OVER = true;
   musicStop();
+  try { ambStopAll(); } catch (e) {}
   try { S.over = 1; saveGame(); } catch (e) {}
   setScene("نهاية الجلسة");
   $choices.innerHTML="";
