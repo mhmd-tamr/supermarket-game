@@ -307,6 +307,12 @@ function music(state) {
 /* يوطّي الموسيقى تحت الكلام، ويرجّعها بعده */
 function duck(on) {
   if (MUSIC.el) MUSIC.el.volume = on ? SET.music * 0.42 : SET.music;
+  for (var _b in AMB) {
+    var _a = AMB[_b];
+    if (!_a) continue;
+    if (_a.__base === undefined) _a.__base = _a.volume;
+    try { _a.volume = on ? _a.__base * 0.38 : _a.__base; } catch (e) {}
+  }
   if (BIT.el) { try { BIT.el.volume = on ? SET.music * 0.35 : SET.music * 0.9; } catch (e) {} }
   if (QUR.el) { try { QUR.el.volume = on ? 0.06 : 0.18; } catch (e) {} }
 }
@@ -1480,6 +1486,7 @@ function amb(name) {
     AMB[name] = a;
   }
   a.volume = Math.min(1, SET.sfx * (e.g === undefined ? 1 : e.g));
+  a.__base = a.volume;
   if (name === "amb_shop") { quranOn(); PHASE = "day"; }
   if (!a.paused && a.currentTime > 0) return Promise.resolve();
   try { var pr = a.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (err) {}
@@ -3081,10 +3088,13 @@ var EV2_MAX = 2;                     // مرتين في اليوم بالكتي�
 function ev2Beat() {
   var f = poolFlags();
   if ((f.ev2Day || 0) >= EV2_MAX) return null;
-  var avail = EV2.filter(function (e) { return !f[e.flag]; });
+  var avail = EV2.filter(function (e) {
+    var last = f[e.flag] || 0;
+    return !last || (S.day - last) >= 12;      // الحدث بيرجع بعد ١٢ يوم
+  });
   if (!avail.length) return null;
   var e = avail[Math.floor(Math.random() * avail.length)];
-  f[e.flag] = 1;
+  f[e.flag] = S.day;
   f.ev2Day = (f.ev2Day || 0) + 1;
   if (window.__ev) window.__ev.push("ev2:" + e.line);
   return say([e.line]).then(function () { return sfx(e.snd); });
