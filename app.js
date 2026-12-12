@@ -2313,17 +2313,29 @@ function gameOver(msg){
 /* ===================== تشغيل ===================== */
 var RESUME_TRIED = false;
 var GATE_SPOKE = false, GATE_SPEAKING = false, ON_GATE = false;
-var GATE_TRIES = 0, GATE_REPAINT = false;
+var GATE_TRIES = 0, GATE_REPAINT = false, GATE_CANCEL = false;
 function openingLines() {
   // راجع يكمّل؟ سطر تاني خالص، من غير «اضغط أي زرار تبدأ»
   return loadGame() ? ["gate_resume"] : ["gate_hello2", "gate_opts"];
+}
+/* كلام البوابة: بيتقطع في أي لحظة من غير ما يتكلم فوق اللعبة */
+function sayGate(ids) {
+  var q = [].concat(ids), p = Promise.resolve();
+  q.forEach(function (id) {
+    p = p.then(function () { if (GATE_CANCEL) return; return speak(id); });
+  });
+  return p;
+}
+function stopGate() {
+  GATE_CANCEL = true;
+  try { if (CUR_EL) { CUR_EL.pause(); CUR_EL.dispatchEvent(new Event("ended")); } } catch (e) {}
 }
 function gateSpeak() {
   if (GATE_SPOKE || GATE_SPEAKING) return Promise.resolve();
   if (GATE_TRIES >= 2) return Promise.resolve();
   GATE_TRIES++;
   GATE_SPEAKING = true;
-  return say(openingLines()).then(function () {
+  return sayGate(openingLines()).then(function () {
     GATE_SPEAKING = false;
     if (AUDIO_OK) GATE_SPOKE = true;
   });
@@ -2359,6 +2371,7 @@ function gate() {
 }
 function gateBody() {
   ON_GATE = true;
+  GATE_CANCEL = false;
   setScene(GAME_NAME);
   if (!TEST) { try { preloadAll(); } catch (e) {} }
   // أول فتحة بس: لو فيه لعبة محفوظة، بنكمّل من غير مقدمة
@@ -2376,6 +2389,7 @@ function gateBody() {
     b.textContent = "كمّل من حيث وقفت";
     b.setAttribute("aria-label", "كمّل اللعبة من حيث وقفت، يوم " + saved2.day);
     b.addEventListener("click", function () {
+      stopGate();
       $choices.innerHTML = "";
       var sv = loadGame();
       if (sv) return resumeGame(sv);
@@ -2385,13 +2399,13 @@ function gateBody() {
   } else {
     b.textContent = "ابدأ اللعبة";
     b.setAttribute("aria-label", "ابدأ اللعبة");
-    b.addEventListener("click", function () { ON_GATE = false; $choices.innerHTML = ""; preloadAll(); musicInit(); music("calm"); boot(); });
+    b.addEventListener("click", function () { stopGate(); ON_GATE = false; $choices.innerHTML = ""; preloadAll(); musicInit(); music("calm"); boot(); });
   }
   $choices.appendChild(b);
   var ab = document.createElement("button");
   ab.type = "button"; ab.textContent = "عن اللعبة";
   ab.setAttribute("aria-label", "عن اللعبة");
-  ab.addEventListener("click", function () { $choices.innerHTML = ""; openPanel(aboutScene, gate); });
+  ab.addEventListener("click", function () { stopGate(); $choices.innerHTML = ""; openPanel(aboutScene, gate); });
   $choices.appendChild(ab);
   b.focus();
   swRegister();
