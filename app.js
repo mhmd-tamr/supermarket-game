@@ -434,12 +434,6 @@ function swRegister() {
   navigator.serviceWorker.register("sw.js").then(function (reg) {
     UPD.reg = reg;
     askPersist();
-    navigator.serviceWorker.ready.then(function () {
-      setTimeout(function () { ensureOffline(); }, 2000);
-    });
-    navigator.serviceWorker.addEventListener("controllerchange", function () {
-      setTimeout(function () { ensureOffline(); }, 1000);
-    });
   }).catch(function () {});
 }
 
@@ -2173,6 +2167,8 @@ function boot(){
   S=newState(); S.started=true; updMeters(); applySettings();
   INTRO_EXTRA = [];
   runIntro();
+  // التنزيل يبدأ بعد ما اللاعب يدخل اللعبة، مش والبوابة بتتكلم
+  setTimeout(function () { ensureOffline(); }, 800);
 }
 
 /* ===================== ١. المقدمة ===================== */
@@ -4061,7 +4057,10 @@ function resumeGame(saved) {
       try { music(S.rep >= 55 ? "warm" : (S.rep >= 35 ? "calm" : "sad")); duck(true); } catch (e) {}
     }, 400);
   }
-  return gateSpeak().then(resumeDay);
+  return gateSpeak().then(function () {
+    setTimeout(function () { ensureOffline(); }, 800);
+    return resumeDay();
+  });
 }
 
 function gate() {
