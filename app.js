@@ -810,14 +810,14 @@ function candidateScene() {
       if (v === "no") return say(["emp_hire_no"]);
       if (v === "ok") {
         if (S.money < want) return say(["emp_cant_afford", "emp_hire_no"]);
-        S.money -= want; S.flags.emp = 1; updMeters();
+        if (!spend(want)) return say(["no_cash"]); S.flags.emp = 1; updMeters();
         return say(["emp_accept", "emp_hire_ok"]);
       }
       if (off !== 120) return say(["emp_hire_no"]);   // مفيش فصال برقم غير اللي اتقال
       if (S.money < off) return say(["emp_cant_afford", "emp_hire_no"]);
       return say(["emp_negotiate"]).then(function () {
         if (Math.random() < 0.55) {
-          S.money -= off; S.flags.emp = 1; updMeters();
+          if (!spend(off)) return say(["no_cash"]); S.flags.emp = 1; updMeters();
           return say(["emp_accept", "emp_hire_ok"]);
         }
         return say(["emp_refuse", "emp_hire_no"]);
@@ -1521,8 +1521,8 @@ function smallWin() {
   musicBit("mx_win");
   var r = Math.random();
   if (r < 0.18) { S.money += 1;  updMeters(); return say(["rw_tip"]); }   // السطر بيقول جنيه، فجنيه
-  if (r < 0.30) { S.money += 40; S.rep += 3; updMeters(); return say(["rw_rush"]); }
-  if (r < 0.42) { S.rep += 4; updMeters(); return say([isPresent("sayed") ? "rw_gift" : "rw_gift2"]); }
+  if (r < 0.30) { S.money += 40; S.rep = clampRep(S.rep + 3); updMeters(); return say(["rw_rush"]); }
+  if (r < 0.42) { S.rep = clampRep(S.rep + 4); updMeters(); return say([isPresent("sayed") ? "rw_gift" : "rw_gift2"]); }
   return say(["rw_quiet"]);
 }
 
@@ -1532,7 +1532,7 @@ function nearMiss() {
     return say(["nm_caught"]);
   }
   if (S.fam >= 50 && Math.random() < 0.4) {
-    S.rep += 2; updMeters();
+    S.rep = clampRep(S.rep + 2); updMeters();
     return say(["nm_customer"]);
   }
   return Promise.resolve();
@@ -1909,7 +1909,7 @@ function repWord(v){ if(v>=75)return "عالية"; if(v>=55)return "كويسة";
 function repId(v){ if(v>=75)return "rep_high"; if(v>=55)return "rep_ok"; if(v>=40)return "rep_mid"; if(v>=25)return "rep_low"; return "rep_bad"; }
 /* حالة اللاعب بالصوت: مفتاح «س» */
 function stateSay(){
-  var q = ["st_lead", "rs_money"].concat(moneyWords(Math.abs(S.money|0))).concat(["egp"]);
+  var q = ["st_lead", "rs_money"].concat(moneyWords(Math.max(0, S.money|0))).concat(["egp"]);
   q = q.concat(["st_rep", repId(S.rep), "st_energy"]);
   q = q.concat(moneyWords(Math.max(0, S.energy|0)));
   return say(q);
@@ -2342,7 +2342,11 @@ function beat(q, opts) {
     return p;
   });
 }
-function addMoney(n) { S.money += n; }
+function addMoney(n) {
+  // القاعدة: الرصيد ما ينزلش تحت الصفر، ومفيش دين صامت.
+  // اللي بيتقال في الإشعار هو نفس الرقم اللي في الإيد، لأن الاتنين بيقروا نفس المتغير.
+  S.money = Math.max(0, (S.money || 0) + n);
+}
 
 /* ---------- العربية اللي في آخر الشارع ----------
    قاعدة ثابتة: العربية اللي للبيع مالهاش صوت خالص. هي واقفة، وورقة في إزازها.
@@ -2414,7 +2418,19 @@ function carTryBuy() {
   saveGame();
   return sfx("coin").then(function () { return sfx("key"); }).then(function () { return say(["car_bought"]); });
 }
-function addRep(n) { S.rep = Math.max(0, Math.min(100, S.rep + n)); }
+/* الفلوس بتخرج من مكان واحد. لو معاه أقل من المطلوب: مفيش خصم، مفيش أثر،
+   ومفيش رصيد تحت الصفر. بترجع true لو اتدفع فعلاً. */
+function spend(n){
+  n = Math.max(0, Math.round(Number(n) || 0));
+  var have = Math.max(0, Math.round(Number(S.money) || 0));
+  if (n === 0) return true;
+  if (have < n) return false;
+  S.money = have - n;
+  updMeters();
+  return true;
+}
+function clampRep(v){ return Math.max(0, Math.min(100, Math.round(Number(v)||0))); }
+function addRep(n) { S.rep = clampRep(S.rep + n); }
 function addFam(n) { S.fam = Math.max(0, Math.min(100, S.fam + n)); }
 function addEnergy(n) { S.energy = Math.max(0, Math.min(100, S.energy + n)); }
 
@@ -2498,7 +2514,7 @@ function morningBeats() {
     .then(function () { return narr([["mn_14"]]); })
     .then(function () {
       return beat("bt_light_q", [
-        { l: "أولّع النور كله", v: "all", say: "bt_light_all", sfx: "light_switch", do: function () { addRep(1); addMoney(-3); } },
+        { l: "أولّع النور كله", v: "all", say: "bt_light_all", sfx: "light_switch", do: function () { if (!spend(3)) { say(["no_cash"]); return; } addRep(1); } },
         { l: "أولّع نصه", v: "half", say: "bt_light_half", sfx: "light_switch", do: function () { addMoney(3); } }
       ]);
     })
@@ -2522,7 +2538,7 @@ function dayOne(){
     .then(function(){
       var c = ageCat();
       var creditLine = c==="young" ? "d1_06a" : (c==="mid" ? "d1_06b" : "d1_06c");
-      if (c==="young") { S.money -= 60; updMeters(); }
+      if (c==="young") { if (!spend(60)) return say(["no_cash"]); updMeters(); }
       return narr([["d1_01"],["d1_02"],["d1_03"],["d1_04"],["d1_05"],[creditLine],["d1_07"]], "كمّل", false, 4);
     })
     .then(function(){ return amb("fridge"); })
@@ -2552,15 +2568,15 @@ function supplierResult(v){
   S.flags.supplierChoice = v;
   var pre = "sp_" + v + "_ha";
   return narr([[pre], ["sp_" + v + "_01"], ["sp_" + v + "_02"]]).then(function(){
-    if (v === "a") { S.money -= 20; S.flags.supplierTrust = 1; }
+    if (v === "a") { if (!spend(20)) return say(["no_cash"]); S.flags.supplierTrust = 1; }
     if (v === "b") {
       S.flags.cheatedGoods = 1;
       var caught = Math.random() < 0.5;
       S.flags.cheatCaught = caught ? 1 : 0;
-      if (caught) { S.rep -= 14; S.money -= 25; S.flags.reprimand = 1; return say(["ch_caught","ch_caught_02"]); }
+      if (caught) { S.rep = clampRep(S.rep - 14); S.flags.reprimand = 1; var paid = spend(25); return say(["ch_caught","ch_caught_02"]).then(function () { return paid ? Promise.resolve() : say(["no_cash"]); }); }
       S.money += 25; return say(["ch_pass"]);
     }
-    if (v === "c") { S.money += 10; S.rep -= 4; S.flags.supplierTrust = 0; }
+    if (v === "c") { S.money += 10; S.rep = clampRep(S.rep - 4); S.flags.supplierTrust = 0; }
     updMeters();
   });
 }
@@ -2594,14 +2610,14 @@ function sayedTea(){
   }).then(function(v){
     var tea = itemPrice("tea_40");
     if (v === "credit") {
-      S.flags.tab = tea; S.rep += 6;
+      S.flags.tab = tea; S.rep = clampRep(S.rep + 6);
       return narr([["sd_tea_credit"],["in_tab_1"]]);
     }
     if (v === "cash") {
       S.money += tea;
       return say(["sd_tea_cash"]);
     }
-    S.money -= tea; S.rep += 2; S.flags.gaveTea = 1;
+    if (!spend(tea)) return say(["no_cash"]); S.rep = clampRep(S.rep + 2); S.flags.gaveTea = 1;
     return say(["sd_tea_gift"]);
   }).then(function(){
     S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
@@ -2634,7 +2650,7 @@ function hudaFair(){
     .then(function(){ return sfx("drawer"); })
     .then(function(){ return sfx("coin"); })
     .then(function(){
-      S.money+=fp; recordPrice("huda", fp); S.rep+=8; updMeters();
+      S.money+=fp; recordPrice("huda", fp); S.rep = clampRep(S.rep + 8); updMeters();
       return sfx("chime_good");
     })
     .then(hudaCheese);
@@ -2651,7 +2667,7 @@ function hudaOver(){
     .then(function(){ return sfx("coin"); })
     .then(function(){ return narr([["pr_over_react"],["in_huda_2"],["c2_over_02","hd_month_03"]]); })
     .then(function(){
-      S.money+=op; recordPrice("huda", op); S.rep-=12; updMeters();
+      S.money+=op; recordPrice("huda", op); S.rep = clampRep(S.rep - 12); updMeters();
       return sfx("chime_bad");
     })
     .then(hudaCheese);
@@ -2669,14 +2685,14 @@ function hudaCheese(){
   }).then(function(v){
     var cost = itemPrice("cheese_white");
     if (v === "swap") {
-      S.money -= cost; S.rep += 6;
+      if (!spend(cost)) return say(["no_cash"]); S.rep = clampRep(S.rep + 6);
       return narr([["hd_ret_swap"],["in_cheese_1"]]);
     }
     if (v === "deny") {
-      S.rep -= 8; S.flags.deniedCheese = 1;
+      S.rep = clampRep(S.rep - 8); S.flags.deniedCheese = 1;
       return say(["hd_ret_deny"]);
     }
-    S.money -= cost; S.rep += 2;
+    if (!spend(cost)) return say(["no_cash"]); S.rep = clampRep(S.rep + 2);
     return narr([["hd_ret_refund"],["in_cheese_1"]]);
   }).then(function(){
     S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
@@ -2724,9 +2740,9 @@ function confrontResult(v){
   if (pre !== "r1") parts.push([pre+"_03"]);   // r1_03 اتشال
   curQueue=[pre+"_"+TCODE[S.temper]];
   return narr(parts).then(function(){
-    if(v==="apol"){ S.rep+=10; S.flags.apologized=1; }
-    else if(v==="lie"){ S.rep-=15; }
-    else { S.rep-=8; }
+    if(v==="apol"){ S.rep = clampRep(S.rep + 10); S.flags.apologized=1; }
+    else if(v==="lie"){ S.rep = clampRep(S.rep - 15); }
+    else { S.rep = clampRep(S.rep - 8); }
     S.rep=Math.max(0,Math.min(100,S.rep)); updMeters();
     return karimPromise();
   });
@@ -2740,7 +2756,7 @@ function karimPromise(){
       {label:"مش هوعد بحاجة", value:"no", say:"ch_54"}
     ]);
   }).then(function(v){
-    if (v === "yes") { S.flags.promise = 1; S.rep += 4; S.rep=Math.max(0,Math.min(100,S.rep)); updMeters(); return say(["kr_prom_yes"]); }
+    if (v === "yes") { S.flags.promise = 1; S.rep = clampRep(S.rep + 4); S.rep=Math.max(0,Math.min(100,S.rep)); updMeters(); return say(["kr_prom_yes"]); }
     return say(["kr_prom_no"]);
   }).then(function(){ return null; });
 }
@@ -2958,7 +2974,7 @@ function billsScene(){
         {label:"أأجّل الدفع",value:"skip",say:"ch_30"}
       ]); }).then(function(v){
         if(v==="pay"){
-          S.money-=due; addFam(10); S.flags.paidBills=1; updMeters();
+          if (!spend(due)) return say(["no_cash"]); addFam(10); S.flags.paidBills=1; updMeters();
           return narr([["hm_pay"]]);
         }
         addFam(-8); updMeters();
@@ -3101,13 +3117,13 @@ function verdict(){
   var good = (S.invest >= 2) || (S.rep >= 65);
   curQueue=[good?"v_good_01":"v_bad_01"];
   var verdictIds = good ? ["v_good_01","v_good_02","v_good_03"] : ["v_bad_01","v_bad_02","v_bad_03"];
-  if(good){ S.rep+=12; } else { S.rep-=12; }
+  if(good){ S.rep = clampRep(S.rep + 12); } else { S.rep = clampRep(S.rep - 12); }
   S.rep=Math.max(0,Math.min(100,S.rep));
   S.energy=Math.max(10, S.energy-6);
   updMeters();
   var nm = null;
   if (S.rep >= 55 && Math.random() < 0.5) nm = "nm_caught";
-  else if (S.fam >= 50 && Math.random() < 0.4) { S.rep += 2; updMeters(); nm = "nm_customer"; }
+  else if (S.fam >= 50 && Math.random() < 0.4) { S.rep = clampRep(S.rep + 2); updMeters(); nm = "nm_customer"; }
   // تلات جولات: الحكم، اللي حصل، آخر اليوم
   return sfx(good?"chime_good":"chime_bad")
     .then(function(){ return amb("tension"); })
@@ -3150,6 +3166,181 @@ function loopDay(){
   return enterDay(false);
 }
 /* فتح اليوم: من هنا بيبدأ اليوم، ومن هنا بيكمّل الحفظ */
+/* ===================== الفرع: محل تاني في الشارع اللي ورا =====================
+   إيجار لوحده، وسمعة لوحدها، وإنت واحد. كل رقم هنا مقيس على منحنى اللعب:
+   المحل القديم بيعمل حوالي ٣٠٠ في اليوم لما يمشي كويس، والإيجار ٦٠٠ كل ٧ أيام.
+   ========================================================================== */
+var BR = {
+  deposit: 1500,      // مرة واحدة
+  rent: 200,          // إيجار الفرع لوحده
+  rentEvery: 8,       // كل ٨ أيام، مش مع إيجار البيت
+  base: 80,           // الفرع وهو لسه مايعرفش حد
+  perRep: 3,          // كل نقطة سمعة للفرع بتزوّد ٣ في اليوم
+  startRep: 40,       // بيبدأ بـ٤٠: اسمه سبقه، والشارع التاني سمع عنه
+  growAttend: 4,      // يوم يقفه فيه: +٤ سمعة (بيمشي بسرعة في الأول)
+  quietRep: 30,       // تحت ٣٠ مفيش زباين، والسمعة بتزيد واحدة
+  empShare: 0.65,     // الموظف لو وقف فيه بدالك
+  splitShare: 0.55,   // يوم مقسوم
+  mainStaffed: 120,   // الموظف لو وقف في المحل القديم بدالك
+  unlockDay: 10,
+  unlockRep: 60,
+  unlockCash: 2500,
+  repFloorMain: 35,   // المحل القديم ماينهارش لو اللاعب اتلهى في الفرع
+  neglectFloor: 40    // أرضية الإهمال: الغياب لوحده ماينزلش سمعة أي محل تحت ٤٠
+};
+var BR_MODE = "main";
+var REP_DAY0 = 50;      // سمعة المحل القديم أول اليوم: القفل بيمنعها من الزيادة وهو في الفرع
+function branchState() {
+  // خانة جديدة في الحفظ: كلها بديفولت، ومفيش شرط جديد في loadGame
+  if (!S.branch) S.branch = { owned: 0, rep: BR.startRep, opened: 0, dueDay: 0, saidNo: 0 };
+  var b = S.branch;
+  if (b.owned === undefined) b.owned = 0;
+  if (b.rep === undefined) b.rep = BR.startRep;
+  if (b.opened === undefined) b.opened = 0;
+  if (b.dueDay === undefined) b.dueDay = 0;
+  if (b.boughtDay === undefined) b.boughtDay = -1;
+  if (b.saidNo === undefined) b.saidNo = 0;
+  return b;
+}
+function branchTake() { var b = branchState(); return BR.base + BR.perRep * b.rep; }
+function branchOwned() { return !!branchState().owned; }
+function branchOfferReady() {
+  var b = branchState();
+  if (b.owned) return false;
+  if (S.day < BR.unlockDay) return false;
+  if ((S.rep || 0) < BR.unlockRep) return false;
+  if ((S.money || 0) < BR.unlockCash) return false;
+  if (b.saidNo && S.day - b.saidNo < 5) return false;   // «مش دلوقتي» معناها استنى شوية
+  return true;
+}
+function branchOfferScene() {
+  var b = branchState();
+  setScene("محل في الشارع اللي ورا");
+  return say(["br_offer_ctl"])
+    .then(function () { return say(["br_offer_ask"]); })
+    .then(function () { return priceSay("br_deposit_lead", BR.deposit); })
+    .then(function () { return priceSay("br_rent_lead", BR.rent); })
+    .then(function () {
+      return choose([
+        { label: "أدفع المقدم", value: "yes", say: "br_offer_yes" },
+        { label: "مش دلوقتي", value: "no", say: "br_offer_no" }
+      ]);
+    })
+    .then(function (v) {
+      if (v !== "yes") { b.saidNo = S.day; return Promise.resolve(); }   // br_offer_no اتقالت في الاختيار
+      if ((S.money || 0) < BR.deposit) return say(["br_offer_poor"]);
+      S.money -= BR.deposit;
+      b.owned = 1; b.dueDay = S.day + BR.rentEvery; b.saidNo = 0; b.boughtDay = S.day;
+      updMeters(); saveGame();
+      return Promise.resolve();   // br_offer_yes اتقالت في الاختيار، مفيش تكرار
+    });
+}
+/* التوظيف بعد اليوم الأول: مرة واحدة في اليوم، وبس لو عنده فرع ومحدش واقف فيه.
+   نفس مشهد التوظيف ونفس السطور. مفيش سطر جديد. */
+function hireDue() {
+  var b = branchState();
+  if (!b.owned) return false;
+  if (S.flags.emp) return false;
+  // لو قال لأ، السؤال مايرجعش قبل تلات أيام. مش كل يوم.
+  if (S.flags.hireAskedDay && (S.day - S.flags.hireAskedDay) < 3) return false;
+  return true;
+}
+function branchPick() {
+  if (!branchOwned()) return Promise.resolve(null);
+  return choose([
+    { label: "المحل القديم", value: "main", say: "br_pick_main" },
+    { label: "الفرع", value: "branch", say: "br_pick_branch" },
+    { label: "أقسم اليوم", value: "split", say: "br_pick_split" }
+  ]).then(function (v) {
+    BR_MODE = v || "main";
+    if (BR_MODE === "branch" && hireDue()) { S.flags.hireAskedDay = S.day; return hiringScene(); }
+    return null;
+  });
+}
+/* يوم في الفرع: زبونين من نفس بركة المحل، والفلوس من سمعة الفرع */
+function branchDay() {
+  var b = branchState();
+  var first = !b.opened;
+  b.opened = 1;
+  setScene("الفرع");
+  var keepRep = S.rep;                       // سمعة المحل القديم بتستنى برة
+  var p = first ? say(["br_open_first"]) : Promise.resolve();
+  return p.then(function () { return sfx("door_open"); })
+    .then(function () { return amb("amb_shop"); })
+    .then(function () {
+      if (b.rep < BR.quietRep) {             // الشارع لسه مايعرفش الفرع
+        b.rep = Math.min(100, b.rep + 1);
+        updMeters();
+        return say(["br_quiet"]);
+      }
+      S.rep = b.rep;                         // البركة بتشوف سمعة الفرع، مش سمعة المحل القديم
+      return runUnits(drawUnits().slice(0, 3)).then(function () {
+        var was = b.rep;
+        // سمعة الفرع بتزيد بالوقت اللي بيقفه فيه، مش بعدد اختياراته:
+        // زيادة واحدة في اليوم، عشان الوصول للقمة ياخد أسبوعين مش تلات أيام
+        b.rep = Math.min(100, was + BR.growAttend);
+        S.rep = keepRep;                     // وسمعة المحل القديم زي ما كانت
+        S.money += branchTake();
+        updMeters();
+        var crossed = Math.floor(b.rep / 10) > Math.floor(was / 10);
+        return say([first ? "br_first_cust" : "br_good"]).then(function () {
+          return crossed ? say(["br_rep_up"]) : null;
+        });
+      });
+    })
+    .then(function () { return ambStop("amb_shop"); })
+    .then(function () { return say(["br_close"]); });
+}
+/* تسوية الفرع آخر اليوم: الموظف بيغطي المحل التاني، أو المحل التاني بيقفل */
+function branchSettle() {
+  var b = branchState();
+  if (!b.owned) return Promise.resolve(null);
+  if (b.boughtDay === S.day) return Promise.resolve(null);   // يوم الشراء مفيش خصم: لسه ماخدش قرار
+  if (BR_MODE === "branch") {
+    if (S.flags.emp) {
+      // المحل القديم مفتوح بالموظف: سمعة النهاردة مش بتحسب له، ومابيخسرش حاجة
+      S.rep = Math.max(BR.repFloorMain, REP_DAY0);
+      S.money += BR.mainStaffed; updMeters();
+      return say(["br_emp_main"]);
+    }
+    // المحل القديم مقفول: سمعة النهاردة مش بتحسب له، وبيخسر نقطة من الإهمال،
+    // بس الإهمال لوحده ماينزلهاش تحت ٤٠. يوم ما يقف فيه، النمو العادي يرجع.
+    S.rep = Math.max(BR.neglectFloor, REP_DAY0 - 1); updMeters();
+    return say(["br_branch_only"]);
+  }
+  if (BR_MODE === "split") {
+    S.money += Math.round(branchTake() * BR.splitShare);
+    b.rep = Math.min(100, b.rep + 1);
+    S.rep = Math.min(100, (S.rep || 0) + 1);
+    updMeters();
+    return say(["br_day_both"]);
+  }
+  // اللاعب في المحل القديم
+  if (S.flags.emp) {
+    S.money += Math.round(branchTake() * BR.empShare);
+    updMeters();
+    return say(["br_emp_open"]);
+  }
+  // فرع محدش وقف فيه: نقطة إهمال في اليوم، وماينزلش تحت ٤٠ من الإهمال لوحده.
+  b.rep = Math.max(BR.neglectFloor, b.rep - 1);
+  if (!b.saidNeed) { b.saidNeed = 1; return say(["br_need_emp"]); }   // أول مرة: الفرع محتاج حد
+  return say(["br_shut"]);
+}
+/* إيجار الفرع: ساعته لوحده */
+function branchRent() {
+  var b = branchState();
+  if (!b.owned) return Promise.resolve(null);
+  if (S.day < b.dueDay) return Promise.resolve(null);
+  if ((S.money || 0) >= BR.rent) {
+    S.money -= BR.rent; b.dueDay += BR.rentEvery; updMeters(); saveGame();
+    return priceSay("br_rent_due", BR.rent).then(function () { return say(["br_rent_paid"]); });
+  }
+  S.money = Math.max(0, (S.money || 0) - 20);
+  b.rep = Math.max(0, b.rep - 5);
+  updMeters();
+  return say(["br_rent_late"]).then(function () { return say(["br_rep_down"]); });
+}
+
 /* ===================== بركة اليوم =====================
    اليوم مش مسار. بنسحب من البركة، ومفيش نفس وش مرتين ورا بعض،
    ومفيش نفس توليفة في آخر سبع أيام.
@@ -3168,9 +3359,9 @@ function unitBoy(){
     ]);
   }).then(function(v){
     f.boySeen = 1;
-    if (v === "let") { S.rep += 3; f.rtBoy = 1; return say(["boy_let"]); }
-    if (v === "dad") { S.rep += 4; S.money += 10; return say(["boy_dad"]); }
-    S.rep += 6; S.fam -= 3; return say(["boy_police"]);
+    if (v === "let") { S.rep = clampRep(S.rep + 3); f.rtBoy = 1; return say(["boy_let"]); }
+    if (v === "dad") { S.rep = clampRep(S.rep + 4); S.money += 10; return say(["boy_dad"]); }
+    S.rep = clampRep(S.rep + 6); S.fam -= 3; return say(["boy_police"]);
   }).then(function(){
     S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
     return say(["in_boy_2"]);
@@ -3188,9 +3379,9 @@ function unitOldw(){
       {label:"أديلها زيادة", value:"extra", say:"ch_60"}
     ]);
   }).then(function(v){
-    if (v === "hold") { S.rep += 2; f.rtOw = 1; return narr([["ow_hold"],["in_ow_2"]]); }
-    if (v === "drop") { S.money += 4; S.rep -= 1; return say(["ow_drop"]); }
-    S.money -= 5; S.rep += 2; return say(["ow_extra"]);
+    if (v === "hold") { S.rep = clampRep(S.rep + 2); f.rtOw = 1; return narr([["ow_hold"],["in_ow_2"]]); }
+    if (v === "drop") { S.money += 4; S.rep = clampRep(S.rep - 1); return say(["ow_drop"]); }
+    if (!spend(5)) return say(["no_cash"]); S.rep = clampRep(S.rep + 2); return say(["ow_extra"]);
   }).then(function(){
     S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
     return null;
@@ -3208,9 +3399,9 @@ function unitTeach(){
       {label:"أقولها مش هقدر", value:"no", say:"ch_63"}
     ]);
   }).then(function(v){
-    if (v === "whole") { S.money += 120; S.rep += 8; f.rtTe = 1; return say(["te_wholesale"]); }
-    if (v === "normal") { S.money += 180; S.rep -= 2; return say(["te_normal"]); }
-    S.rep -= 4; return say(["te_no"]);
+    if (v === "whole") { S.money += 120; S.rep = clampRep(S.rep + 8); f.rtTe = 1; return say(["te_wholesale"]); }
+    if (v === "normal") { S.money += 180; S.rep = clampRep(S.rep - 2); return say(["te_normal"]); }
+    S.rep = clampRep(S.rep - 4); return say(["te_no"]);
   }).then(function(){
     S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
     return null;
@@ -3238,8 +3429,8 @@ function unitOfficer(){
         {label:"أيوه، في حد", value:"b", say:"q3_b_ha"}
       ]);
     }).then(function(v){
-      if (v === "a") { S.rep += 3; return say(["q3_a_01"]); }
-      S.rep -= 2; return say(["q3_b_02"]);
+      if (v === "a") { S.rep = clampRep(S.rep + 3); return say(["q3_a_01"]); }
+      S.rep = clampRep(S.rep - 2); return say(["q3_b_02"]);
     });
   }).then(function(){
     S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
@@ -3257,9 +3448,9 @@ function unitCut(){
       {label:"أشيل اللبن وأحفظه", value:"ice", say:"ch_66"}
     ]);
   }).then(function(v){
-    if (v === "close") { S.money -= 8; return say(["ec_close"]); }
-    if (v === "candle") { S.money += 12; S.rep += 3; return say(["ec_candle"]); }
-    S.money -= 6; S.rep += 1; return say(["ec_ice"]);
+    if (v === "close") { if (!spend(8)) return say(["no_cash"]); return say(["ec_close"]); }
+    if (v === "candle") { S.money += 12; S.rep = clampRep(S.rep + 3); return say(["ec_candle"]); }
+    if (!spend(6)) return say(["no_cash"]); S.rep = clampRep(S.rep + 1); return say(["ec_ice"]);
   }).then(function(){
     S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
     return say(["ec_after"]);
@@ -3276,9 +3467,9 @@ function unitDelivery(){
       {label:"أقفل النهاردة", value:"close", say:"ch_69"}
     ]);
   }).then(function(v){
-    if (v === "wait") { S.money -= 5; S.rep -= 1; return say(["ed_wait"]); }
-    if (v === "other") { S.money += 10; S.rep += 1; return say(["ed_other"]); }
-    S.money -= 10; return say(["ed_close"]);
+    if (v === "wait") { if (!spend(5)) return say(["no_cash"]); S.rep = clampRep(S.rep - 1); return say(["ed_wait"]); }
+    if (v === "other") { S.money += 10; S.rep = clampRep(S.rep + 1); return say(["ed_other"]); }
+    if (!spend(10)) return say(["no_cash"]); return say(["ed_close"]);
   }).then(function(){
     S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
     return null;
@@ -3295,8 +3486,8 @@ function unitRush(){
       {label:"أطلب من واحد يستنى", value:"wait", say:"ch_72"}
     ]);
   }).then(function(v){
-    if (v === "fast") { S.money += 8; S.rep -= 3; return say(["ez_fast"]); }
-    if (v === "order") { S.money += 6; S.rep += 3; return say(["ez_order"]); }
+    if (v === "fast") { S.money += 8; S.rep = clampRep(S.rep - 3); return say(["ez_fast"]); }
+    if (v === "order") { S.money += 6; S.rep = clampRep(S.rep + 3); return say(["ez_order"]); }
     S.money += 2; return say(["ez_wait"]);
   }).then(function(){
     S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
@@ -3313,8 +3504,8 @@ function unitLeak(){
       {label:"أحط طبق وأستنى", value:"wait", say:"ch_74"}
     ]);
   }).then(function(v){
-    if (v === "fix") { S.money -= 15; S.rep += 3; return say(["el_fix"]); }
-    S.money -= 3; return say(["el_wait"]);
+    if (v === "fix") { if (!spend(15)) return say(["no_cash"]); S.rep = clampRep(S.rep + 3); return say(["el_fix"]); }
+    if (!spend(3)) return say(["no_cash"]); return say(["el_wait"]);
   }).then(function(){
     S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
     return null;
@@ -3330,8 +3521,8 @@ function unitRain(){
       {label:"أسيبها لحد ما تقف", value:"leave", say:"ch_76"}
     ]);
   }).then(function(v){
-    if (v === "sweep") { S.rep += 4; S.energy -= 5; return say(["ew_sweep"]); }
-    S.rep -= 2; return say(["ew_leave"]);
+    if (v === "sweep") { S.rep = clampRep(S.rep + 4); S.energy -= 5; return say(["ew_sweep"]); }
+    S.rep = clampRep(S.rep - 2); return say(["ew_leave"]);
   }).then(function(){
     S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
     return null;
@@ -3741,8 +3932,8 @@ function unitPlain(){
     .then(function(v){
       var eb = Math.round(Math.max(0, S.energy-50)*0.45);
       var line;
-      if(v==="fair"){ S.money+=daySale()+eb; S.rep+=4; line="lp_fair"; }
-      else { S.money+=roundPrice(daySale()*ECON_FIX.over_markup)+eb; S.rep-=6; line="lp_over";
+      if(v==="fair"){ S.money+=daySale()+eb; S.rep = clampRep(S.rep + 4); line="lp_fair"; }
+      else { S.money+=roundPrice(daySale()*ECON_FIX.over_markup)+eb; S.rep = clampRep(S.rep - 6); line="lp_over";
              S.flags.fewCustomers=(S.flags.fewCustomers||0)+1; S.flags.wdOver=1; }
       // البيع نفسه: شنطة، درج، فلوس — وبعدين الكلام عن البيع
       return sfx("bag")
@@ -3753,12 +3944,12 @@ function unitPlain(){
           // الوعد: لو وعد، السعر العالي بيكسره في نفس اليوم
           if (!S.flags || !S.flags.promise) return null;
           if (v === "over") {
-            S.flags.promise = 0; S.rep -= 10;
+            S.flags.promise = 0; S.rep = clampRep(S.rep - 10);
             S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
             return narr([["prom_broken"]]);
           }
           if (!S.flags.promiseKept) {
-            S.flags.promiseKept = 1; S.rep += 4;
+            S.flags.promiseKept = 1; S.rep = clampRep(S.rep + 4);
             S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
             return say(["prom_kept"]);
           }
@@ -3786,7 +3977,7 @@ function unitPlain(){
     .then(function(){
       return beat("bt_second_q", [
         { l: "أستقبله على طول", v: "hi", say: "bt_second_hi", sfx: "bell", do: function(){ addRep(2); addMoney(8); } },
-        { l: "أخلّص اللي في إيدي", v: "wait", say: "bt_second_wait", do: function(){ addMoney(-3); } }
+        { l: "أخلّص اللي في إيدي", v: "wait", say: "bt_second_wait", do: function(){ if (!spend(3)) { say(["no_cash"]); return; } } }
       ]);
     })
 }
@@ -3821,6 +4012,7 @@ function enterDay(fromResume){
   _f.ev3Day = 0;
   PRES = {};
   TEX_LAST = 0;
+  REP_DAY0 = S.rep || 0;
   updMeters();
   saveGame();
   music(S.rep >= 55 ? "warm" : (S.rep >= 35 ? "calm" : "sad"));
@@ -3829,7 +4021,7 @@ function enterDay(fromResume){
   if (S.flags && S.flags.tab > 0) {
     var owed = S.flags.tab;
     pre = narr([["tab_back"],["tab_inner"]]).then(function(){
-      S.money += owed; S.flags.tab = 0; S.rep += 4;
+      S.money += owed; S.flags.tab = 0; S.rep = clampRep(S.rep + 4);
       S.rep = Math.max(0, Math.min(100, S.rep)); updMeters();
     });
   }
@@ -3853,7 +4045,9 @@ function enterDay(fromResume){
       if(w==="rain") return amb("rain").then(function(){ return narr(parts, "كمّل", false, 4); });
       return narr(parts, "كمّل", false, 4);
     })
+    .then(function () { return branchPick(); })
     .then(function(){
+      if (BR_MODE === "branch") return null;          // الرف في المحل القديم، والنهاردة هو في الفرع
       return beat("bt_shelf_q", [
         { l: "الرف اللي قدام", v: "front", say: "bt_shelf_front", do: function(){ addRep(2); } },
         { l: "المخزن", v: "back", say: "bt_shelf_back", do: function(){ addMoney(5); } }
@@ -3871,34 +4065,50 @@ function enterDay(fromResume){
       var paying = units.some(function (u) { return !!PAYING[u.id]; });
       return say(paying ? ["lp_02","lp_04"] : ["lp_02"]).then(function () { return units; });
     })
-    .then(function(units){ return runUnits(units); })
+    .then(function(units){
+      if (BR_MODE === "branch") return branchDay();
+      if (BR_MODE === "split") return runUnits(units.slice(0, Math.max(1, Math.ceil(units.length / 2))));
+      return runUnits(units);
+    })
     .then(function(){ return carryLines(); })
     .then(function(){ return shopBeat(); })
-    .then(smallWin)                                   // المكسب الصغير والمحل لسه مفتوح
+    .then(function () { if (BR_MODE !== "branch") return smallWin(); })   // المكسب الصغير في المحل القديم بس
     .then(function(){
+      // النهاردة في الفرع؟ المحل القديم مقفول من الصبح، ومفيش قفل بيتقفل مرتين
+      if (BR_MODE === "branch") return null;
       return beat("bt_close_q", [
         { l: "أقفل دلوقتي", v: "now", say: "bt_close_now", do: function(){} },
         { l: "أستنى شوية", v: "wait", say: "bt_close_wait", do: function(){ addMoney(5); addRep(-2); } }
       ]);
     })
-    .then(function(){ return sfx("chair_move"); })
-    .then(function(){ return sfx("shutter"); })
-    .then(function(){ return sfx("key"); })
+    .then(function () { if (branchOfferReady()) return branchOfferScene(); })
+    .then(function () { return branchSettle(); })
+    .then(function () { return branchRent(); })
+    .then(function(){ if (BR_MODE === "branch") return null; return sfx("chair_move"); })
+    .then(function(){ if (BR_MODE === "branch") return null; return sfx("shutter"); })
+    .then(function(){ if (BR_MODE === "branch") return null; return sfx("key"); })
     .then(function(){ return S.car ? sfx("car_pull_away") : sfx("steps_gravel"); })
     .then(function(){ return ambStop("amb_shop"); })
     .then(function(){ PHASE = "evening"; return ambStreet(); })
     .then(function(){ return carStreet(); })
     .then(function(){ S.rep=Math.max(0,Math.min(100,S.rep)); updMeters(); })
-    .then(function(){ PHASE = "night"; ambStreet(); var nv = nightVar(); if (nv.indexOf("ni_4") >= 0) musicBit("mx_myst"); return say(["lp_close_01","lp_close_02"].concat(nv)); })
-    .then(function(){ return shopBeat(); })
+    // الفرع: المحل القديم مقفول من الصبح، فمفيش كلام عن قفله ولا عدّ درج ولا سمعة
     .then(function(){
+      if (BR_MODE === "branch") return null;
+      PHASE = "night"; ambStreet();
+      var nv = nightVar(); if (nv.indexOf("ni_4") >= 0) musicBit("mx_myst");
+      return say(["lp_close_01","lp_close_02"].concat(nv));
+    })
+    .then(function(){ if (BR_MODE === "branch") return null; return shopBeat(); })
+    .then(function(){
+      if (BR_MODE === "branch") return null;
       return beat("bt_count_q", [
         { l: "أعدّها", v: "yes", say: "bt_count_yes", sfx: "paper_rustle", do: function(){ addRep(2); addMoney(2); } },
         { l: "أسيبها لبكرة", v: "no", say: "bt_count_no", do: function(){} }
       ]);
     })
-    .then(function(){ return say([S.rep>=50?"lp_rep_good":"lp_rep_bad"]); })
-    .then(function(){ if(S.energy<=35) return say(["lp_tired"]); })
+    .then(function(){ if (BR_MODE === "branch") return null; return say([S.rep>=50?"lp_rep_good":"lp_rep_bad"]); })
+    .then(function(){ if (BR_MODE === "branch") return null; if(S.energy<=35) return say(["lp_tired"]); })
     .then(approachLine)
     .then(function(){ return ambStreetStop(); })
     .then(function(){ return sfx(S.fam>=45?"home_warm":"home_cold"); })
@@ -3960,7 +4170,7 @@ function loopBills(){
     {label:"أدفع مصاريف البيت",value:"pay",say:"ch_29"},
     {label:"أأجل",value:"skip",say:"ch_46"}
   ]).then(function(v){
-    if(v==="pay"){ S.money-=due; addFam(8); updMeters(); return narr([["hm_pay","fam_up"]]); }
+    if(v==="pay"){ if (!spend(due)) return say(["no_cash"]); addFam(8); updMeters(); return narr([["hm_pay","fam_up"]]); }
     addFam(-6); S.rep=Math.max(0,Math.min(100,S.rep-4));
     S.flags.fewCustomers=(S.flags.fewCustomers||0)+1; S.flags.wdBills=1;
     updMeters(); return narr([["hm_skip","fam_down"]]);
