@@ -1563,7 +1563,9 @@ var HAVE = {};
 })();
 function lineHasAudio(id) { return !!HAVE[id]; }
 /* الراوي التاني: لو اللاعب ولد وفيه تسجيل بصوت الراجل، بنستخدمه */
+var MALE_STORY_READY = false;   // مفيش تسجيلات حكاية بصوت راجل. الراجل مايتشغّلش نصّه.
 function narratorAlt() {
+  if (!MALE_STORY_READY) return false;   // لحد ما الراوي الراجل يتسجّل كله، ليدا بس
   if (SET && SET.narr === "f") return false;
   if (SET && SET.narr === "m") return true;
   return !!(S && S.gender === "m");
